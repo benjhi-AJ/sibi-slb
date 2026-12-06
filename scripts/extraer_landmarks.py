@@ -27,6 +27,7 @@ import argparse
 import csv
 import json
 import multiprocessing as mp
+import re
 import sys
 import time
 from collections import defaultdict
@@ -184,6 +185,7 @@ def _imprimir_inventario(inv: ds.Inventario) -> None:
         n = len(por_sena[s])
         aviso = f"menos de {ds.MINIMO_PERSONAS} personas" if n < ds.MINIMO_PERSONAS else ""
         print(f"{s:<6}{n:>9}{fotos:>8}{videos:>8}  {aviso}")
+    _revisar_nombres_personas(inv, senas, por_sena)
     if "SIN_PERSONA" in personas:
         print("\nATENCIÓN: hay archivos sin persona. Sin persona no se puede separar entrenamiento y prueba.")
         print("Organice las fotos en subcarpetas por persona o use --patron-persona.")
@@ -191,6 +193,33 @@ def _imprimir_inventario(inv: ds.Inventario) -> None:
         print("\nPrimeros archivos ignorados (extensión no admitida o fuera de una carpeta de seña):")
         for r in inv.ignorados[:10]:
             print("  ", r)
+
+
+PATRON_GENERICO = re.compile(r"^(nueva carpeta|new folder|carpeta|folder|persona|estudiante|p)?\s*\(?\d*\)?$", re.I)
+
+
+def _revisar_nombres_personas(inv: ds.Inventario, senas: list[str], por_sena: dict[str, set[str]]) -> None:
+    """Muestra cómo se llaman las subcarpetas de persona y avisa si conviene revisarlas.
+
+    Cada subcarpeta dentro de una letra se toma como una persona distinta. Si los
+    nombres son genéricos («Nueva carpeta (2)»), el script supone que la misma
+    subcarpeta es el mismo estudiante en todas las letras.
+    """
+    nombres = sorted({p for ps in por_sena.values() for p in ps})
+    print(f"\nSubcarpetas de persona encontradas ({len(nombres)}): {', '.join(nombres[:20])}"
+          + (" ..." if len(nombres) > 20 else ""))
+    genericos = [n for n in nombres if PATRON_GENERICO.match(n.strip())]
+    conteos = {len(por_sena[s]) for s in senas}
+    if genericos:
+        print("AVISO: los nombres de las subcarpetas son genéricos. Se toma cada subcarpeta como un estudiante")
+        print("       distinto, y la subcarpeta con el mismo nombre como el MISMO estudiante en todas las letras.")
+        print("       Si en cada letra el orden de los estudiantes es distinto, renombre las subcarpetas con el")
+        print("       nombre o un código del estudiante (Est01, Est02...) para que la separación por persona sea correcta.")
+    if len(conteos) > 1:
+        print(f"AVISO: no todas las señas tienen el mismo número de subcarpetas ({min(conteos)} a {max(conteos)}).")
+    solo_una = [n for n in nombres if sum(n in por_sena[s] for s in senas) == 1 and len(senas) > 1]
+    if solo_una and len(solo_una) < len(nombres):
+        print(f"AVISO: {len(solo_una)} subcarpetas aparecen en una sola seña: {', '.join(solo_una[:10])}")
 
 
 def main(argv: list[str] | None = None) -> int:
