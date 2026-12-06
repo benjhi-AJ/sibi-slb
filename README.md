@@ -8,6 +8,8 @@ Aplicación de escritorio para Windows que traduce en las dos direcciones:
 - **LSB → texto y voz**: cámara web USB → OpenCV → MediaPipe (21 puntos de la mano) → MLP (alfabeto y números, señas estáticas) o GRU (señas con movimiento) → texto en pantalla y voz (pyttsx3).
 - **Texto o voz → LSB**: teclado o micrófono → búsqueda de la seña (Sentence-BERT + PostgreSQL/pgvector, o por glosa) → video de la seña en una **segunda pantalla** frente al usuario sordo.
 
+> **¿No conoce GitHub?** Siga [INICIO_RAPIDO.md](INICIO_RAPIDO.md): descargar el ZIP, instalar con doble clic y usar el programa.
+
 ## Estructura
 
 ```
