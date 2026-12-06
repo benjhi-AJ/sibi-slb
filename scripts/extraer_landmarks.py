@@ -198,6 +198,27 @@ def _imprimir_inventario(inv: ds.Inventario) -> None:
 PATRON_GENERICO = re.compile(r"^(nueva carpeta|new folder|carpeta|folder|persona|estudiante|p)?\s*\(?\d*\)?$", re.I)
 
 
+def _avisar_posiciones(origen: Path) -> None:
+    """Muestra el orden usado y avisa si alguna letra tiene distinta cantidad de subcarpetas."""
+    print("\nEstudiante identificado por la POSICIÓN de la subcarpeta (orden natural: «Nueva carpeta», "
+          "«Nueva carpeta (2)» … «(10)»).")
+    por_sena: dict[str, list[str]] = {}
+    for (sena, sub), codigo in sorted(ds.posiciones_personas(origen).items(), key=lambda x: x[1]):
+        por_sena.setdefault(sena, []).append(sub)
+    if not por_sena:
+        return
+    cantidades = {s: len(v) for s, v in por_sena.items()}
+    comun = max(set(cantidades.values()), key=list(cantidades.values()).count)
+    ejemplo = next(s for s in sorted(cantidades, key=ds.orden_natural) if cantidades[s] == comun)
+    print(f"Orden en la carpeta {ejemplo}: " + ", ".join(f"Est{i:02d}={n}" for i, n in enumerate(por_sena[ejemplo], 1)))
+    distintas = {s: n for s, n in cantidades.items() if n != comun}
+    if distintas:
+        print(f"AVISO: la mayoría de las letras tiene {comun} subcarpetas, pero "
+              + ", ".join(f"{s} tiene {n}" for s, n in sorted(distintas.items())) + ".")
+        print("       En esas letras la posición podría no corresponder al mismo estudiante: revíselas antes de")
+        print("       extraer (por ejemplo, si falta un estudiante, cree su subcarpeta vacía en el mismo lugar).")
+
+
 def _revisar_nombres_personas(inv: ds.Inventario, senas: list[str], por_sena: dict[str, set[str]]) -> None:
     """Muestra cómo se llaman las subcarpetas de persona y avisa si conviene revisarlas.
 
@@ -208,7 +229,7 @@ def _revisar_nombres_personas(inv: ds.Inventario, senas: list[str], por_sena: di
     nombres = sorted({p for ps in por_sena.values() for p in ps})
     print(f"\nSubcarpetas de persona encontradas ({len(nombres)}): {', '.join(nombres[:20])}"
           + (" ..." if len(nombres) > 20 else ""))
-    genericos = [n for n in nombres if PATRON_GENERICO.match(n.strip())]
+    genericos = [n for n in nombres if PATRON_GENERICO.match(n.strip()) and not n.startswith("Est")]
     conteos = {len(por_sena[s]) for s in senas}
     if genericos:
         print("AVISO: los nombres de las subcarpetas son genéricos. Se toma cada subcarpeta como un estudiante")
@@ -228,6 +249,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--destino", type=Path, default=None,
                    help="Carpeta de salida (por defecto datos/landmarks, o datos/landmarks_prueba con --limite)")
     p.add_argument("--estructura", default="auto", choices=["auto", "sena/persona", "persona/sena", "sena"])
+    p.add_argument("--persona-por", default="auto", choices=["auto", "posicion", "nombre"],
+                   help="Cómo identificar al estudiante en carpetas seña/persona: por la POSICIÓN de la subcarpeta "
+                        "(la 1.ª de A es la 1.ª de B) o por su NOMBRE. auto: posición si los nombres son genéricos.")
     p.add_argument("--patron-persona", default=None,
                    help=r"Regex para sacar la persona del nombre del archivo, ej. '^(?P<persona>[^_]+)_'")
     p.add_argument("--procesos", type=int, default=max(1, (mp.cpu_count() or 2) // 2))
@@ -247,6 +271,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print("Revisando carpetas (puede tardar con 24 GB)...")
     inv = ds.inventariar(a.origen, a.estructura, a.patron_persona)
+    por_posicion = a.persona_por == "posicion" or (
+        a.persona_por == "auto" and inv.estructura == "sena/persona"
+        and any(PATRON_GENERICO.match(x.persona.strip()) for x in inv.archivos))
+    if por_posicion:
+        _avisar_posiciones(a.origen)
+        inv = ds.inventariar(a.origen, a.estructura, a.patron_persona, por_posicion=True)
     _imprimir_inventario(inv)
     if a.solo_inventario or not inv.archivos:
         return 0

@@ -76,6 +76,8 @@ D:\Dataset LSB\
   1\ ... 10\
 ```
 
+**Subcarpetas con nombres genéricos** («Nueva carpeta», «Nueva carpeta (2)»…): el script identifica al estudiante por la **posición** de la subcarpeta, en el mismo orden que el Explorador de Windows (la 1.ª de A es la 1.ª de B, y así en todas las letras; «(10)» va después de «(9)»). Se guardan como Est01, Est02… Si alguna letra tiene distinta cantidad de subcarpetas, el inventario lo avisa: revise esa letra, porque ahí la posición podría no coincidir (si falta un estudiante, cree su subcarpeta vacía en el lugar que le corresponde). Para forzar un modo use `--persona-por posicion` o `--persona-por nombre`.
+
 También funciona con `Persona\A\foto.jpg`. Si las fotos de todas las personas están mezcladas en la carpeta de la letra, el script no puede separar por persona: use `--patron-persona` (ver abajo) o, mejor, ordénelas en subcarpetas por persona.
 
 **Paso 1. Revisar sin procesar** (rápido, solo cuenta archivos y avisa qué señas tienen menos de 5 personas):

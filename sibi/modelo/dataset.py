@@ -107,12 +107,37 @@ def persona_desde_nombre(nombre: str, patron: str | None) -> str:
     return m.group("persona") if "persona" in m.re.groupindex else m.group(1)
 
 
-def inventariar(raiz: Path, estructura: str = "auto", patron_persona: str | None = None) -> Inventario:
-    """Lista todas las fotos y videos con su seña y persona."""
+def orden_natural(nombre: str) -> list:
+    """Clave de orden como el Explorador de Windows: «Nueva carpeta (2)» antes que «(10)»."""
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", nombre)]
+
+
+def posiciones_personas(raiz: Path) -> dict[tuple[str, str], str]:
+    """{(carpeta_sena, subcarpeta): "Est01"} según la posición de la subcarpeta dentro de cada seña.
+
+    La primera subcarpeta de A es el mismo estudiante que la primera de B, y así sucesivamente.
+    """
+    res = {}
+    for d in raiz.iterdir():
+        if d.is_dir() and es_nombre_sena(d.name):
+            subs = sorted((x.name for x in d.iterdir() if x.is_dir()), key=orden_natural)
+            for i, nombre in enumerate(subs, start=1):
+                res[(d.name, nombre)] = f"Est{i:02d}"
+    return res
+
+
+def inventariar(raiz: Path, estructura: str = "auto", patron_persona: str | None = None,
+                por_posicion: bool = False) -> Inventario:
+    """Lista todas las fotos y videos con su seña y persona.
+
+    ``por_posicion``: en la organización seña/persona, la persona es la posición de la
+    subcarpeta (Est01, Est02...) y no su nombre.
+    """
     raiz = Path(raiz)
     if estructura == "auto":
         estructura = detectar_estructura(raiz)
     inv = Inventario(estructura=estructura)
+    posiciones = posiciones_personas(raiz) if por_posicion and estructura == "sena/persona" else {}
     for ruta in sorted(raiz.rglob("*")):
         if not ruta.is_file():
             continue
@@ -122,7 +147,7 @@ def inventariar(raiz: Path, estructura: str = "auto", patron_persona: str | None
             inv.ignorados.append(ruta)
             continue
         if estructura == "sena/persona" and len(partes) >= 3:
-            sena, persona = partes[0], partes[1]
+            sena, persona = partes[0], posiciones.get((partes[0], partes[1]), partes[1])
         elif estructura == "persona/sena" and len(partes) >= 3:
             persona, sena = partes[0], partes[1]
         elif estructura == "sena" and len(partes) >= 2:
@@ -191,3 +216,47 @@ def cargar_conjunto(
         forma = (0, 63) if tipo == "estaticas" else (0, 30, 63)
         return np.zeros(forma, np.float32), np.zeros(0, np.int64), etiquetas
     return np.concatenate(xs).astype(np.float32), np.concatenate(ys), etiquetas
+
+
+def particion_de(persona: str, particion: dict[str, list[str]], indice_local: int) -> str:
+    """Partición de una persona. Las que no están en particion.json (capturadas desde la
+    app, códigos C01, C02...) se reparten dentro de cada seña: de cada 5, 3 a
+    entrenamiento, 1 a validación y 1 a prueba."""
+    for nombre, lista in particion.items():
+        if persona in lista:
+            return nombre
+    return {3: "validacion", 4: "prueba"}.get(indice_local % 5, "entrenamiento")
+
+
+def cargar_particiones(raiz_landmarks: Path, tipo: str, excluir: set[str] | None = None):
+    """Carga entrenamiento, validación y prueba de una vez.
+
+    Devuelve ({"entrenamiento": (X, y), ...}, etiquetas). ``excluir``: glosas
+    desactivadas o archivadas, que no se entrenan.
+    """
+    raiz_landmarks = Path(raiz_landmarks)
+    try:
+        particion = cargar_particion(raiz_landmarks)
+    except FileNotFoundError:
+        particion = {"entrenamiento": [], "validacion": [], "prueba": []}
+    base = raiz_landmarks / tipo
+    etiquetas = sorted(d.name for d in base.iterdir() if d.is_dir() and d.name not in (excluir or set())) \
+        if base.exists() else []
+    partes: dict[str, tuple[list, list]] = {p: ([], []) for p in ("entrenamiento", "validacion", "prueba")}
+    for i, sena in enumerate(etiquetas):
+        archivos = sorted((base / sena).glob("*.npy"))
+        nuevas = [a.stem for a in archivos if not any(a.stem in l for l in particion.values())]
+        for archivo in archivos:
+            datos = np.load(archivo)
+            if not len(datos):
+                continue
+            idx = nuevas.index(archivo.stem) if archivo.stem in nuevas else 0
+            p = particion_de(archivo.stem, particion, idx)
+            partes[p][0].append(datos)
+            partes[p][1].append(np.full(len(datos), i, dtype=np.int64))
+    forma = (0, 63) if tipo == "estaticas" else (0, 30, 63)
+    res = {}
+    for p, (xs, ys) in partes.items():
+        res[p] = (np.concatenate(xs).astype(np.float32), np.concatenate(ys)) if xs \
+            else (np.zeros(forma, np.float32), np.zeros(0, np.int64))
+    return res, etiquetas

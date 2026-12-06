@@ -59,3 +59,18 @@ def test_cargar_conjunto(tmp_path):
         np.save(tmp_path / "estaticas" / sena / "P01.npy", np.ones((4, 63), np.float32))
     x, y, etiquetas = ds.cargar_conjunto(tmp_path, "estaticas", ["P01", "P02"])
     assert x.shape == (8, 63) and etiquetas == ["A", "B"] and sorted(set(y)) == [0, 1]
+
+
+def test_orden_natural_como_windows():
+    nombres = ["Nueva carpeta (10)", "Nueva carpeta (2)", "Nueva carpeta", "Nueva carpeta (3)"]
+    assert sorted(nombres, key=ds.orden_natural) == [
+        "Nueva carpeta", "Nueva carpeta (2)", "Nueva carpeta (3)", "Nueva carpeta (10)"]
+
+
+def test_persona_por_posicion(tmp_path):
+    crear(tmp_path, ["A/Nueva carpeta/1.jpg", "A/Nueva carpeta (2)/1.jpg", "A/Nueva carpeta (10)/1.jpg",
+                     "B/Carpeta X/1.jpg", "B/Carpeta Y/1.jpg", "B/Carpeta Z/1.jpg"])
+    inv = ds.inventariar(tmp_path, por_posicion=True)
+    personas = {(a.sena, a.ruta.parent.name): a.persona for a in inv.archivos}
+    assert personas[("A", "Nueva carpeta (10)")] == "Est03"
+    assert personas[("B", "Carpeta X")] == "Est01" and personas[("A", "Nueva carpeta")] == "Est01"
