@@ -1,6 +1,6 @@
 """Crea las tablas de SIBI-SLB en PostgreSQL y carga los datos iniciales.
 
-    python scripts\crear_bd.py --dsn postgresql://postgres:CLAVE@localhost:5432/sibi_lsb
+    python scripts\\crear_bd.py --dsn postgresql://postgres:CLAVE@localhost:5432/sibi_lsb
 
 Antes: crear la base vacía (``CREATE DATABASE sibi_lsb;``) e instalar pgvector.
 """

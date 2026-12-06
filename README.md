@@ -20,9 +20,14 @@ sibi/
     traductor_texto.py  texto → videos LSB, deletreo con letras (RF-09 a RF-12)
     voz.py            texto a voz y voz a texto (RF-06, RF-07)
     bd.py             PostgreSQL + pgvector, historial (RF-10, RF-13)
+    repositorio.py    usuarios, estado de señas, versiones y bitácora
+    entrenamiento.py  reentrenar, validar umbrales y activar el modelo (RF-21)
     dataset.py        lectura del dataset y partición por personas
   vista/         capa Vista (PyQt5)
-    ventana_principal.py       monitor 1, operador u oyente
+    tema.py                    colores, tipografía, iconos y estilos del Figma
+    ventana_principal.py       monitor 1: barra superior y pantallas P01 a P10
+    pantalla_*.py              Inicio, Traducir, Entrenar y Administración
+    dialogos.py                ventanas flotantes V01 a V04 y Cámara y pantallas
     ventana_interpretacion.py  monitor 2, pantalla completa, sin controles (RF-30, RNF-17)
     pantallas.py               detección de monitores (RF-31 a RF-33, RNF-18)
   controlador/   capa Control: hilos y coordinación (MVC)
@@ -134,9 +139,28 @@ Muestra precisión, exhaustividad y F1 por seña, guarda `modelos\mlp.keras` (o 
 python -m sibi
 ```
 
-- Elija la cámara USB arriba y pulse **Iniciar cámara**.
-- **Segunda pantalla:** conecte el monitor del usuario sordo (HDMI o DisplayPort), pulse **Windows + P** y elija **Extender**. La ventana de interpretación se abre sola a pantalla completa en ese monitor. Si solo hay un monitor (o Windows está en Duplicar), aparece un aviso y las señas se muestran en la ventana principal. Si el monitor se conecta o desconecta mientras se usa, el sistema se adapta sin reiniciar.
+La interfaz sigue el Figma del proyecto (colores, tipografía Fredoka y Nunito, iconos y logo):
+
+| Pantalla | Qué hace |
+| --- | --- |
+| P01 Inicio | Tarjetas TRADUCIR y ENTRENAR; botones «Cámara y pantallas» y «Administración». |
+| P02 Traducir · De seña a texto o voz | Cámara USB con los 21 puntos, seña reconocida con su modelo y confianza, frase, ESCUCHAR. |
+| P03 Traducir · De texto o voz a seña | Texto o GRABAR VOZ → videos en cola (chips), en esta ventana y en la Pantalla 2. |
+| P04 Entrenar · Tipo de seña | Señas estáticas (MLP) o con movimiento (GRU); «Gestionar señas entrenadas». |
+| P05 Entrenar · Captura de muestras | Glosa, CAPTURAR MUESTRA (10 fotogramas) o GRABAR SECUENCIA (cuenta 3-2-1 y 30 fotogramas), «+ Otra persona». ENTRENAR MODELO se habilita con 5 personas (200 muestras o 30 secuencias). |
+| P06 / P07 Resultado | Exactitud global, caída de las clases previas (máx. 3 pp) y nueva seña. Si cumple: ACTIVAR o CONSERVAR VERSIÓN ANTERIOR. Si no: «se confunde con», CAPTURAR MÁS o DESCARTAR (3 intentos y queda «Rechazada»). |
+| P08 Gestión de entrenadores | Buscar, nuevo, editar, desactivar o activar (solo administrador). |
+| P09 Señas entrenadas | Muestras y personas por seña; modificar, desactivar, eliminar con motivo. |
+| P10 Versiones y bitácora | Versión activa y anterior de MLP y GRU, «Restaurar», bitácora. |
+| V01 / V02 Acceso | Docente para Entrenar; administrador para Administración. |
+| V03 / V04 | Nuevo entrenador (con certificado adjunto) y Eliminar seña. |
+| Cámara y pantallas | Elegir la cámara USB, ver los monitores, «Identificar pantallas» y dónde mostrar las señas. |
+
+**Primer ingreso:** usuario `admin`, contraseña `admin123`. Cree a los docentes en Administración → Entrenadores; la contraseña inicial de cada uno es su CI. Usuarios, estados de señas y bitácora se guardan en `datos\sistema.json` (local, no se sube a GitHub).
+
+- **Segunda pantalla:** conecte el monitor del usuario sordo (HDMI o DisplayPort), pulse **Windows + P** y elija **Extender**. La pantalla del usuario sordo se abre sola a pantalla completa en ese monitor. Si solo hay un monitor (o Windows está en Duplicar), aparece un aviso y las señas se muestran en la ventana principal. Si el monitor se conecta o desconecta mientras se usa, el sistema se adapta sin reiniciar.
 - La cámara y la pantalla elegidas se guardan en `%APPDATA%\SIBI-SLB\config.json`.
+- Las muestras capturadas desde la app se guardan en `datos\landmarks` con códigos C01, C02… y entran al entrenamiento junto con las del dataset.
 
 **Videos de señas (texto → LSB):** mientras no haya base de datos, ponga los videos en `datos\videos_lsb\` con el nombre de la glosa: `HOLA.mp4`, `GRACIAS.mp4`, `A.mp4`… Si una palabra no tiene video, se deletrea con los videos de las letras.
 
@@ -178,4 +202,4 @@ python -m pytest
 | RF-30 a RF-33, RNF-17, RNF-18 Segunda pantalla | `vista/` |
 | RNF-04 Sin internet | MediaPipe y modelos locales; Vosk opcional para voz |
 
-Pendiente para siguientes versiones: módulo de administración (RF-14, usuarios y roles), carga de videos y embeddings a la base de datos, y captura de nuevas señas desde la app.
+Pendiente para siguientes versiones: guardar usuarios, señas y bitácora en PostgreSQL (hoy en `datos\sistema.json`), carga de videos y embeddings a la base de datos (RF-14) y adjuntar el video de referencia de cada seña nueva.

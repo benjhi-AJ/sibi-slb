@@ -22,6 +22,7 @@ def carpeta_config() -> Path:
 class Configuracion:
     camara_indice: int = 0
     pantalla_interpretacion: str = ""  # nombre del monitor elegido; vacío = el primero no principal
+    senas_en_pantalla2: bool = True  # «Mostrar las señas en»: Pantalla 2 o solo la ventana principal
     modelo_mlp: str = str(RAIZ_REPO / "modelos" / "mlp.keras")
     modelo_gru: str = str(RAIZ_REPO / "modelos" / "gru.keras")
     carpeta_videos: str = str(RAIZ_REPO / "datos" / "videos_lsb")

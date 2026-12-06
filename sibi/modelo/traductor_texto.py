@@ -83,6 +83,10 @@ class TraductorTexto:
                 return None
         return self._sbert.encode(texto, normalize_embeddings=True)
 
+    def vocabulario(self) -> list[str]:
+        """Palabras con video (sin las letras sueltas del alfabeto)."""
+        return sorted(g for g in self._diccionario if len(g) > 2 and not g.isdigit())
+
     def traducir(self, texto: str) -> list[Segmento]:
         texto = texto.strip()
         if not texto:

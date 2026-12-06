@@ -34,6 +34,7 @@ class Prediccion:
 class Reconocedor:
     def __init__(self, mlp=None, gru=None, umbral: float = 0.8, estables: int = 8, modo: str = "auto") -> None:
         self.mlp, self.gru = mlp, gru
+        self.excluir: set[str] = set()  # señas desactivadas: no se reconocen
         self.umbral, self.estables, self.modo = umbral, estables, modo
         self._buffer: deque[np.ndarray] = deque(maxlen=LARGO_SECUENCIA)
         self._candidata: str | None = None
@@ -80,7 +81,7 @@ class Reconocedor:
         else:
             return None, None
 
-        if actual.confianza < self.umbral:
+        if actual.sena in self.excluir or actual.confianza < self.umbral:
             self._candidata, self._repeticiones = None, 0
             return actual, None
         if actual.sena == self._candidata:

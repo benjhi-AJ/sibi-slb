@@ -24,16 +24,17 @@ class HiloCamara(QThread):
     """Pipeline A: cámara USB -> MediaPipe -> MLP/GRU -> texto."""
 
     fotograma = pyqtSignal(QImage)
-    prediccion = pyqtSignal(str)
+    prediccion = pyqtSignal(str, float, str)  # seña, confianza, modelo ("" si no hay)
     sena_aceptada = pyqtSignal(str, float)
+    landmarks = pyqtSignal(object)  # valores crudos (63,) o None, para la captura de muestras
     desconectada = pyqtSignal(str)
 
     FALLOS_PERMITIDOS = 15  # ~0,5 s sin imagen = cámara desconectada (RF-34)
 
-    def __init__(self, indice: int, reconocedor) -> None:
+    def __init__(self, indice: int, reconocedor=None) -> None:
         super().__init__()
         self.indice = indice
-        self.reconocedor = reconocedor
+        self.reconocedor = reconocedor  # None durante la captura de muestras
         self._activo = True
 
     def detener(self) -> None:
@@ -66,12 +67,18 @@ class HiloCamara(QThread):
                 ts = int((time.monotonic() - inicio) * 1000)
                 # Se procesa el fotograma SIN espejar (igual que las fotos del dataset)
                 r = extractor.procesar(frame, ts)
-                actual, aceptada = self.reconocedor.procesar(r.valores if r else None)
+                valores = r.valores if r else None
+                self.landmarks.emit(valores)
+                actual = aceptada = None
+                if self.reconocedor is not None:
+                    actual, aceptada = self.reconocedor.procesar(valores)
                 vista = cv2.flip(frame, 1)  # espejo solo para que el usuario se vea natural
                 if r is not None:
                     self._dibujar_mano(vista, frame, extractor)
                 self.fotograma.emit(a_qimage(vista))
-                self.prediccion.emit(f"{actual.sena}  {actual.confianza:.0%}" if actual else "")
+                if self.reconocedor is not None:
+                    self.prediccion.emit(actual.sena if actual else "", actual.confianza if actual else 0.0,
+                                         actual.modelo if actual else "")
                 if aceptada:
                     self.sena_aceptada.emit(aceptada.sena, aceptada.confianza)
         cap.release()
@@ -99,7 +106,7 @@ class HiloReproductor(QThread):
     """
 
     fotograma = pyqtSignal(QImage)
-    glosa = pyqtSignal(str)
+    segmento = pyqtSignal(int)  # índice del video que empieza
     terminado = pyqtSignal()
 
     def __init__(self, segmentos) -> None:
@@ -114,10 +121,10 @@ class HiloReproductor(QThread):
     def run(self) -> None:
         import cv2
 
-        for seg in self.segmentos:
+        for i, seg in enumerate(self.segmentos):
             if not self._activo:
                 break
-            self.glosa.emit(seg.glosa)
+            self.segmento.emit(i)
             cap = cv2.VideoCapture(seg.ruta_video)
             pausa = 1.0 / (cap.get(cv2.CAP_PROP_FPS) or 30)
             while self._activo:

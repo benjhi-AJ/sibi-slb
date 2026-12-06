@@ -12,6 +12,11 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("SIBI-SLB")
 
+    from sibi.vista import tema
+
+    tema.cargar_fuentes()
+    app.setStyleSheet(tema.QSS)
+
     from sibi.controlador.controlador import Controlador
 
     controlador = Controlador()
