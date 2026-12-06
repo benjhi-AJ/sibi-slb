@@ -1,1 +1,179 @@
-# sibi-slb
+# SIBI-SLB
+
+**Sistema Inteligente Bidireccional de Interpretación de la Lengua de Señas Boliviana.**
+Proyecto de Grado, Ingeniería de Sistemas.
+
+Aplicación de escritorio para Windows que traduce en las dos direcciones:
+
+- **LSB → texto y voz**: cámara web USB → OpenCV → MediaPipe (21 puntos de la mano) → MLP (alfabeto y números, señas estáticas) o GRU (señas con movimiento) → texto en pantalla y voz (pyttsx3).
+- **Texto o voz → LSB**: teclado o micrófono → búsqueda de la seña (Sentence-BERT + PostgreSQL/pgvector, o por glosa) → video de la seña en una **segunda pantalla** frente al usuario sordo.
+
+## Estructura
+
+```
+sibi/
+  modelo/        capa Modelo (sin interfaz)
+    landmarks.py      MediaPipe Hand Landmarker y normalización (RF-02)
+    camara.py         cámaras USB con OpenCV (RF-01, RF-34)
+    clasificadores.py MLP y GRU con TensorFlow/Keras (RF-03, RF-04)
+    reconocedor.py    de fotogramas a letras estables (RF-05)
+    traductor_texto.py  texto → videos LSB, deletreo con letras (RF-09 a RF-12)
+    voz.py            texto a voz y voz a texto (RF-06, RF-07)
+    bd.py             PostgreSQL + pgvector, historial (RF-10, RF-13)
+    dataset.py        lectura del dataset y partición por personas
+  vista/         capa Vista (PyQt5)
+    ventana_principal.py       monitor 1, operador u oyente
+    ventana_interpretacion.py  monitor 2, pantalla completa, sin controles (RF-30, RNF-17)
+    pantallas.py               detección de monitores (RF-31 a RF-33, RNF-18)
+  controlador/   capa Control: hilos y coordinación (MVC)
+scripts/
+  extraer_landmarks.py   dataset crudo (fotos y videos) → landmarks livianos
+  entrenar.py            entrena MLP o GRU y mide la exactitud
+  crear_bd.py            crea las tablas en PostgreSQL
+db/esquema.sql           modelo relacional de la tesis (sibi_lsb.dbml)
+tests/                   pruebas automáticas (pytest)
+```
+
+## 1. Instalación en Windows
+
+1. Instale **Python 3.11 o 3.12 de 64 bits** desde [python.org](https://www.python.org/downloads/windows/). En el instalador marque **«Add python.exe to PATH»**.
+2. Instale **Git** desde [git-scm.com](https://git-scm.com/download/win).
+3. Abra **PowerShell** y descargue el proyecto:
+
+   ```powershell
+   cd $HOME\Documents
+   git clone https://github.com/benjhi-AJ/sibi-slb.git
+   cd sibi-slb
+   ```
+
+4. Cree el entorno virtual e instale los paquetes (tarda varios minutos, TensorFlow pesa ~500 MB):
+
+   ```powershell
+   py -3.11 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   pip install -r requirements.txt
+   ```
+
+   Si PowerShell dice que «la ejecución de scripts está deshabilitada», ejecute una vez
+   `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` y repita `Activate.ps1`.
+   Cada vez que abra una nueva ventana de PowerShell, entre a la carpeta y active el entorno con `.\.venv\Scripts\Activate.ps1`.
+
+## 2. Extraer los landmarks del dataset (en su computadora)
+
+El dataset de fotos y videos (24 GB) **se queda en su computadora**: no se sube a GitHub ni a Drive. El script lo recorre y guarda solo los 21 puntos de la mano (unos pocos MB).
+
+**Organización esperada de las carpetas** (una carpeta por seña y dentro una por persona):
+
+```
+D:\Dataset LSB\
+  A\
+    Estudiante01\  foto1.jpg  foto2.jpg ...   (~50 fotos)
+    Estudiante02\  ...
+  B\ ...
+  J\
+    Estudiante01\  j_video1.mp4 ...          (letras con movimiento)
+  1\ ... 10\
+```
+
+También funciona con `Persona\A\foto.jpg`. Si las fotos de todas las personas están mezcladas en la carpeta de la letra, el script no puede separar por persona: use `--patron-persona` (ver abajo) o, mejor, ordénelas en subcarpetas por persona.
+
+**Paso 1. Revisar sin procesar** (rápido, solo cuenta archivos y avisa qué señas tienen menos de 5 personas):
+
+```powershell
+python scripts\extraer_landmarks.py --origen "D:\Dataset LSB" --solo-inventario
+```
+
+**Paso 2. Prueba corta** con 5 archivos por seña y persona (se guarda aparte, en `datos\landmarks_prueba`):
+
+```powershell
+python scripts\extraer_landmarks.py --origen "D:\Dataset LSB" --limite 5
+```
+
+**Paso 3. Extracción completa:**
+
+```powershell
+python scripts\extraer_landmarks.py --origen "D:\Dataset LSB" --procesos 4
+```
+
+- `--procesos 4` usa 4 núcleos del procesador. Con 8 núcleos o más puede poner 6.
+- La primera vez descarga el modelo de MediaPipe (8 MB); después funciona sin internet.
+- Si se corta (apagón, cierre la ventana), **vuelva a ejecutar el mismo comando**: continúa donde quedó.
+- `--sobrescribir` rehace todo; `--repartir` vuelve a sortear qué personas van a prueba.
+- Si los nombres de archivo dicen la persona (`juan_01.jpg`) y no hay subcarpetas: `--patron-persona "^(?P<persona>[^_]+)_"`.
+
+**Qué genera** en `datos\landmarks\`:
+
+| Archivo | Contenido |
+| --- | --- |
+| `estaticas\A\P01.npy` y `.csv` | Fotos de la letra A de la persona P01: N × 63 valores (x, y, z de 21 puntos). El `.csv` se abre en Excel. |
+| `dinamicas\J\P01.npy` y `.csv` | Videos: cada uno se reduce a 30 fotogramas → M × 30 × 63. |
+| `indice.csv` | Cuántas muestras hay por seña y persona. |
+| `particion.json` | Qué personas van a entrenamiento, validación y prueba. |
+| `personas_mapeo.csv` | Nombre real → código P01, P02… **Privado: no lo comparta.** |
+| `revisar_sin_mano.csv` | Fotos donde MediaPipe no encontró la mano (revíselas: mala luz, mano cortada, formato HEIC). |
+
+**Por qué se separa por persona.** Si fotos de la misma persona quedan en entrenamiento y en prueba, el modelo «memoriza» a esa persona y la exactitud sale inflada. Aquí cada persona está en una sola partición, así que la exactitud de prueba mide cómo funciona con gente que el modelo nunca vio. Con 15 estudiantes queda en 11 / 2 / 2. El mínimo del proyecto es **5 personas por seña** (3 entrenamiento, 1 validación, 1 prueba).
+
+Las manos izquierdas se espejan para que todas las muestras queden como mano derecha (desactívelo con `--sin-espejo`).
+
+## 3. Entrenar los modelos
+
+```powershell
+python scripts\entrenar.py --tipo estaticas    # MLP: A-Z y 1-10 (fotos)
+python scripts\entrenar.py --tipo dinamicas    # GRU: letras con movimiento (videos)
+```
+
+Muestra precisión, exhaustividad y F1 por seña, guarda `modelos\mlp.keras` (o `gru.keras`) y la matriz de confusión en `modelos\mlp_confusion.csv`, y compara la exactitud con la meta: **85 %** estáticas (RNF-02) y **80 %** dinámicas (RNF-03).
+
+## 4. Ejecutar la aplicación
+
+```powershell
+python -m sibi
+```
+
+- Elija la cámara USB arriba y pulse **Iniciar cámara**.
+- **Segunda pantalla:** conecte el monitor del usuario sordo (HDMI o DisplayPort), pulse **Windows + P** y elija **Extender**. La ventana de interpretación se abre sola a pantalla completa en ese monitor. Si solo hay un monitor (o Windows está en Duplicar), aparece un aviso y las señas se muestran en la ventana principal. Si el monitor se conecta o desconecta mientras se usa, el sistema se adapta sin reiniciar.
+- La cámara y la pantalla elegidas se guardan en `%APPDATA%\SIBI-SLB\config.json`.
+
+**Videos de señas (texto → LSB):** mientras no haya base de datos, ponga los videos en `datos\videos_lsb\` con el nombre de la glosa: `HOLA.mp4`, `GRACIAS.mp4`, `A.mp4`… Si una palabra no tiene video, se deletrea con los videos de las letras.
+
+## 5. Base de datos (opcional al inicio)
+
+1. Instale PostgreSQL 15 o superior y la extensión [pgvector](https://github.com/pgvector/pgvector#windows).
+2. En pgAdmin cree la base: `CREATE DATABASE sibi_lsb;`
+3. Cree las tablas:
+
+   ```powershell
+   python scripts\crear_bd.py --dsn "postgresql://postgres:SU_CLAVE@localhost:5432/sibi_lsb"
+   ```
+
+4. Para que la app la use, defina la variable `SIBI_BD` con esa misma cadena (o edite `bd_dsn` en `config.json`).
+5. Búsqueda semántica con Sentence-BERT (descarga ~1 GB la primera vez): `pip install -r requirements-opcional.txt`.
+
+## 6. Pruebas
+
+```powershell
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+## Privacidad (RNF-08)
+
+`.gitignore` excluye fotos, videos, la carpeta `datos\` y los modelos. Nunca agregue al repositorio el dataset ni `personas_mapeo.csv`.
+
+## Requisitos cubiertos en esta versión base
+
+| Requisito | Dónde |
+| --- | --- |
+| RF-01, RF-34 Cámara USB, elegir otra si se desconecta | `modelo/camara.py`, `controlador/hilos.py` |
+| RF-02 21 landmarks con MediaPipe | `modelo/landmarks.py` |
+| RF-03, RF-04 MLP y GRU | `modelo/clasificadores.py`, `scripts/entrenar.py` |
+| RF-05, RF-06 Texto y voz | `modelo/reconocedor.py`, `modelo/voz.py` |
+| RF-07, RF-08 Voz y teclado | `vista/ventana_principal.py`, `modelo/voz.py` |
+| RF-09 a RF-12 Búsqueda y reproducción de videos | `modelo/traductor_texto.py`, `controlador/` |
+| RF-13 Historial | `modelo/bd.py` |
+| RF-30 a RF-33, RNF-17, RNF-18 Segunda pantalla | `vista/` |
+| RNF-04 Sin internet | MediaPipe y modelos locales; Vosk opcional para voz |
+
+Pendiente para siguientes versiones: módulo de administración (RF-14, usuarios y roles), carga de videos y embeddings a la base de datos, y captura de nuevas señas desde la app.

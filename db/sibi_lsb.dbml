@@ -1,0 +1,104 @@
+Project sibi_lsb {
+  database_type: 'PostgreSQL'
+  Note: 'SIBI-LSB · Modelo relacional (PostgreSQL 15 + pgvector). Figura 3.26 del proyecto de grado.'
+}
+
+Table rol {
+  id_rol serial [pk]
+  nombre varchar(20) [not null, unique, note: 'administrador o docente']
+}
+
+Table usuario {
+  id_usuario serial [pk]
+  id_rol int [not null, ref: > rol.id_rol]
+  nombres varchar(120) [not null]
+  usuario varchar(40) [not null, unique]
+  correo_institucional varchar(120) [not null]
+  hash_contrasena char(60) [not null, note: 'bcrypt']
+  respaldo_acreditacion varchar(255)
+  activo boolean [not null, default: true, note: 'baja lógica']
+  intentos_fallidos smallint [not null, default: 0]
+  bloqueado_hasta timestamp
+}
+
+Table categoria {
+  id_categoria serial [pk]
+  nombre varchar(60) [not null, unique]
+}
+
+Table sena {
+  id_sena serial [pk]
+  id_categoria int [not null, ref: > categoria.id_categoria]
+  id_usuario_creador int [not null, ref: > usuario.id_usuario]
+  glosa varchar(80) [not null, unique]
+  tipo varchar(10) [not null, note: 'estatica o dinamica']
+  estado varchar(20) [not null, default: 'borrador', note: 'borrador, capturando, validada, entrenando, activa, inactiva, en_modificacion, rechazada, archivada']
+  intentos_entrenamiento smallint [not null, default: 0, note: 'máximo 3']
+  motivo_eliminacion text
+  fecha_archivado timestamp
+  fecha_registro timestamp [not null, default: `now()`]
+}
+
+Table video_sena {
+  id_video serial [pk]
+  id_sena int [not null, ref: > sena.id_sena]
+  ruta_archivo varchar(255) [not null]
+  duracion_ms int
+}
+
+Table embedding_sena {
+  id_embedding serial [pk]
+  id_sena int [not null, unique, ref: - sena.id_sena]
+  embedding vector(768) [not null, note: 'pgvector; índice HNSW con vector_cosine_ops']
+  modelo_sbert varchar(80) [not null]
+}
+
+Table muestra_dataset {
+  id_muestra serial [pk]
+  id_sena int [not null, ref: > sena.id_sena]
+  ruta_npy varchar(255) [not null]
+  particion varchar(12) [not null, note: 'entrenamiento o validacion']
+  participante_anonimo int [not null]
+  version_captura smallint [not null, default: 1]
+  fecha_captura timestamp [not null]
+}
+
+Table version_modelo {
+  id_version serial [pk]
+  id_usuario_aprobador int [not null, ref: > usuario.id_usuario]
+  tipo_modelo varchar(3) [not null, note: 'MLP o GRU']
+  ruta_keras varchar(255) [not null]
+  exactitud_global real [not null]
+  exactitud_clases_previas real
+  activa boolean [not null, default: false]
+  fecha timestamp [not null, default: `now()`]
+}
+
+Table metrica_clase {
+  id_metrica serial [pk]
+  id_version int [not null, ref: > version_modelo.id_version]
+  id_sena int [not null, ref: > sena.id_sena]
+  precision real
+  exhaustividad real
+  f1 real
+}
+
+Table bitacora_entrenamiento {
+  id_evento serial [pk]
+  id_usuario int [not null, ref: > usuario.id_usuario]
+  id_sena int [ref: > sena.id_sena]
+  accion varchar(20) [not null, note: 'crear, capturar, aprobar, restaurar, desactivar, eliminar']
+  detalle text [note: 'motivo o error']
+  fecha_hora timestamp [not null, default: `now()`]
+}
+
+Table historial_traduccion {
+  id_registro serial [pk]
+  id_sena int [ref: > sena.id_sena]
+  direccion char(1) [not null, note: 'A o B']
+  entrada text [not null]
+  salida text [not null]
+  similitud_o_confianza real
+  tiempo_respuesta_ms int [not null]
+  fecha_hora timestamp [not null, default: `now()`]
+}
