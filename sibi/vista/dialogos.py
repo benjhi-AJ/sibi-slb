@@ -354,3 +354,153 @@ class DialogoCamaraPantallas(VentanaFlotante):
             etiqueta.show()
             QTimer.singleShot(2000, etiqueta.close)
             setattr(self, f"_id{i}", etiqueta)
+
+
+class DialogoVideoSena(VentanaFlotante):
+    """Agregar o editar el video de una seña (RF-14): palabra, sinónimos y archivo."""
+
+    grabar = pyqtSignal()
+
+    def __init__(self, parent=None, glosa: str = "", sinonimos: str = "", ruta: str = "", editar: bool = False) -> None:
+        super().__init__(parent, 560)
+        self.cabecera.insertWidget(0, texto("Editar video de seña" if editar else "Nuevo video de seña", "subtitulo"))
+        self.glosa = QLineEdit(glosa, placeholderText="Ej.: GRACIAS o POR FAVOR")
+        self.glosa.setReadOnly(editar)
+        self.sinonimos = QLineEdit(sinonimos, placeholderText="Ej.: muchas gracias, te agradezco")
+        self.capa.addLayout(_campo("Palabra o frase (glosa)", self.glosa))
+        self.capa.addLayout(_campo("Sinónimos (separados por coma, opcional)", self.sinonimos))
+        self.ruta = ruta
+        if not editar:
+            self.archivo = QPushButton()
+            self.archivo.setIcon(tema.icono("clip", tema.AZUL_MARINO))
+            self.archivo.setCursor(Qt.PointingHandCursor)
+            self.archivo.setStyleSheet(f"border: 2px dashed {tema.AZUL}; border-radius: 10px; color: {tema.AZUL_MARINO}; "
+                                       f"background: {tema.FONDO_SUTIL}; padding: 12px; font-weight: 700;")
+            self.archivo.clicked.connect(self._elegir)
+            fila = QHBoxLayout()
+            fila.addWidget(self.archivo, stretch=1)
+            camara = boton("Grabar", "secundario", "camara")
+            camara.clicked.connect(self.grabar.emit)
+            fila.addWidget(camara)
+            titulo = texto("Video de la seña", ajustar=False)
+            titulo.setStyleSheet("font-weight: 800; font-size: 13px;")
+            self.capa.addWidget(titulo)
+            self.capa.addLayout(fila)
+            self._mostrar_archivo()
+        self.capa.addWidget(texto("Los sinónimos permiten que «muchas gracias» o «te agradezco» muestren el mismo video. "
+                                  "Las palabras sin video se deletrean con el alfabeto manual.", "terciario"))
+        self.error = texto("", "error")
+        self.error.hide()
+        self.capa.addWidget(self.error)
+        botones = QHBoxLayout()
+        cancelar, guardar = boton("Cancelar", "fantasma"), boton("Guardar", "primario")
+        cancelar.clicked.connect(self.reject)
+        guardar.clicked.connect(self._guardar)
+        botones.addWidget(cancelar)
+        botones.addWidget(guardar)
+        self.pie.addLayout(botones)
+
+    def poner_ruta(self, ruta: str) -> None:
+        self.ruta = ruta
+        self._mostrar_archivo(grabado=True)
+
+    def _mostrar_archivo(self, grabado: bool = False) -> None:
+        from pathlib import Path
+
+        if self.ruta:
+            self.archivo.setText("✓ Video grabado con la cámara" if grabado else f"✓ {Path(self.ruta).name}")
+        else:
+            self.archivo.setText("Elegir archivo…")
+
+    def _elegir(self) -> None:
+        ruta, _ = QFileDialog.getOpenFileName(self, "Video de la seña", "", "Videos (*.mp4 *.avi *.mov *.mkv *.webm)")
+        if ruta:
+            self.ruta = ruta
+            self._mostrar_archivo()
+
+    def _guardar(self) -> None:
+        falta = not self.glosa.text().strip()
+        _marcar(self.glosa, falta)
+        if falta:
+            self.error.setText("Escriba la palabra o frase de la seña.")
+        elif not self.ruta:
+            self.error.setText("Elija un archivo de video o grábelo con la cámara.")
+        else:
+            self.accept()
+            return
+        self.error.show()
+
+
+class DialogoGrabarVideo(VentanaFlotante):
+    """Graba con la cámara USB el video de una seña: cuenta 3-2-1 y graba unos segundos."""
+
+    pedir_grabacion = pyqtSignal(float)
+
+    def __init__(self, parent=None, glosa: str = "") -> None:
+        super().__init__(parent, 640)
+        from PyQt5.QtWidgets import QComboBox, QProgressBar
+
+        from .componentes import VistaVideo
+
+        self.cabecera.insertWidget(0, texto(f"Grabar seña {glosa}".strip(), "subtitulo"))
+        self.video = VistaVideo("Abriendo la cámara…", tema.FONDO_CAMARA, 12)
+        self.video.setMinimumSize(560, 315)
+        self.capa.addWidget(self.video)
+        self.estado = texto("Colóquese frente a la cámara con el cuerpo y las manos visibles. Pulse GRABAR: "
+                            "habrá una cuenta 3, 2, 1 y luego se graba.", "secundario")
+        self.capa.addWidget(self.estado)
+        self.barra = QProgressBar()
+        self.barra.setTextVisible(False)
+        self.barra.setFixedHeight(8)
+        self.barra.hide()
+        self.capa.addWidget(self.barra)
+        fila = QHBoxLayout()
+        fila.addWidget(texto("Duración:", ajustar=False))
+        self.duracion = QComboBox()
+        for s in (2, 3, 4, 5, 6):
+            self.duracion.addItem(f"{s} segundos", s)
+        self.duracion.setCurrentIndex(1)
+        fila.addWidget(self.duracion)
+        fila.addStretch()
+        self.capa.addLayout(fila)
+        botones = QHBoxLayout()
+        self.cancelar = boton("Cancelar", "fantasma")
+        self.btn_grabar = boton("GRABAR", "acento", "camara")
+        self.usar = boton("Usar este video", "primario")
+        self.usar.hide()
+        self.cancelar.clicked.connect(self.reject)
+        self.btn_grabar.clicked.connect(self._grabar)
+        self.usar.clicked.connect(self.accept)
+        for b in (self.cancelar, self.btn_grabar, self.usar):
+            botones.addWidget(b)
+        self.pie.addLayout(botones)
+        self.ruta = ""
+
+    def _grabar(self) -> None:
+        self.btn_grabar.setEnabled(False)
+        self.usar.hide()
+        self.ruta = ""
+        self.pedir_grabacion.emit(float(self.duracion.currentData()))
+
+    def cuenta(self, n: int) -> None:
+        if n > 0:
+            self.estado.setText(f"Prepárese… {n}")
+        else:
+            self.estado.setText("● Grabando: haga la seña ahora")
+            self.barra.setValue(0)
+            self.barra.show()
+
+    def progreso(self, p: float) -> None:
+        self.barra.setValue(int(p * 100))
+
+    def grabado(self, ruta: str) -> None:
+        self.ruta = ruta
+        self.barra.hide()
+        self.estado.setText("Listo. Si salió bien pulse «Usar este video»; si no, vuelva a grabar.")
+        self.btn_grabar.setText("Repetir")
+        self.btn_grabar.setEnabled(True)
+        self.usar.show()
+
+    def fallo(self, mensaje: str) -> None:
+        self.estado.setText(mensaje)
+        self.btn_grabar.setEnabled(True)

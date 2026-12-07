@@ -209,7 +209,11 @@ class VentanaFlotante(QDialog):
         m = self.tarjeta.capa.contentsMargins()
         otros = (self.cabecera.sizeHint().height() + self.pie.sizeHint().height()
                  + m.top() + m.bottom() + 2 * self.tarjeta.capa.spacing() + 2 * self.MARGEN)
-        contenido = self._cuerpo.sizeHint().height()
+        # el contenido nunca más ancho que la tarjeta (si no, se corta a la derecha)
+        self._cuerpo.setFixedWidth(self._desplazar.viewport().width() or
+                                   self.tarjeta.width() - m.left() - m.right())
+        contenido = self._cuerpo.heightForWidth(self._cuerpo.width()) if self._cuerpo.hasHeightForWidth() \
+            else self._cuerpo.sizeHint().height()
         self._desplazar.setFixedHeight(max(120, min(contenido, disponible - otros - 16)))
 
     def centrar(self) -> None:

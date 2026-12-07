@@ -74,6 +74,14 @@ class Clasificador:
         i = int(np.argmax(prob))
         return self.etiquetas[i], float(prob[i])
 
+    def probabilidad(self, lote_crudo: np.ndarray, etiqueta: str) -> np.ndarray:
+        """Probabilidad de ``etiqueta`` para cada muestra del lote (N, 63). Ceros si no la conoce."""
+        lote_crudo = np.asarray(lote_crudo, dtype=np.float32)
+        if etiqueta not in self.etiquetas or not len(lote_crudo):
+            return np.zeros(len(lote_crudo), np.float32)
+        x = np.stack([normalizar(v) for v in lote_crudo])
+        return self.modelo(x, training=False).numpy()[:, self.etiquetas.index(etiqueta)]
+
 
 def guardar_etiquetas(ruta_modelo: Path, etiquetas: list[str], metricas: dict) -> None:
     datos = {"etiquetas": etiquetas, "metricas": metricas}

@@ -138,6 +138,95 @@ class HiloReproductor(QThread):
         self.terminado.emit()
 
 
+class HiloGrabacion(QThread):
+    """Graba un video corto de una seña con la cámara USB (Administración → Videos de señas).
+
+    Muestra la vista previa en espejo, cuenta 3-2-1 y graba ``segundos`` SIN
+    espejar (el usuario sordo ve la seña tal como la hace la persona).
+    """
+
+    fotograma = pyqtSignal(QImage)
+    cuenta = pyqtSignal(int)  # 3, 2, 1 y 0 = grabando
+    progreso = pyqtSignal(float)  # 0 a 1 mientras graba
+    listo = pyqtSignal(str)  # ruta del video grabado
+    error = pyqtSignal(str)
+
+    def __init__(self, indice: int) -> None:
+        super().__init__()
+        self.indice = indice
+        self._activo = True
+        self._pedido: float | None = None
+
+    def grabar(self, segundos: float) -> None:
+        self._pedido = float(segundos)
+
+    def detener(self) -> None:
+        self._activo = False
+        self.wait(3000)
+
+    def run(self) -> None:
+        import cv2
+
+        from sibi.modelo.camara import abrir_camara
+
+        cap = abrir_camara(self.indice)
+        if cap is None:
+            self.error.emit(f"No se pudo abrir la cámara {self.indice}. Revise «Cámara y pantallas».")
+            return
+        cuadros: list | None = None  # fotogramas de la grabación en curso (640 px de ancho)
+        inicio_grab = fin = cuenta_hasta = 0.0
+        ultimo_numero = None
+        while self._activo:
+            ok, frame = cap.read()
+            if not ok:
+                time.sleep(0.03)
+                continue
+            ahora = time.monotonic()
+            if self._pedido is not None and cuadros is None and not cuenta_hasta:
+                cuenta_hasta = ahora + 3
+            if cuenta_hasta and cuadros is None:
+                numero = int(np.ceil(cuenta_hasta - ahora))
+                if numero > 0:
+                    if numero != ultimo_numero:
+                        self.cuenta.emit(numero)
+                        ultimo_numero = numero
+                else:
+                    cuadros, inicio_grab, fin = [], ahora, ahora + self._pedido
+                    self.cuenta.emit(0)
+            if cuadros is not None:
+                alto, ancho = frame.shape[:2]
+                f = 640 / ancho if ancho > 640 else 1.0
+                cuadros.append(cv2.resize(frame, (int(ancho * f), int(alto * f))) if f != 1.0 else frame.copy())
+                self.progreso.emit(min(1.0, (ahora - inicio_grab) / self._pedido))
+                if ahora >= fin:
+                    self._guardar(cuadros, ahora - inicio_grab)
+                    cuadros, cuenta_hasta, ultimo_numero, self._pedido = None, 0.0, None, None
+            vista = cv2.flip(frame, 1)
+            if cuadros is not None:
+                cv2.circle(vista, (30, 30), 12, (40, 40, 230), -1)  # punto rojo: grabando
+            self.fotograma.emit(a_qimage(vista))
+            time.sleep(max(0.0, 1 / 30 - (time.monotonic() - ahora)))
+        cap.release()
+
+    def _guardar(self, cuadros: list, duracion: float) -> None:
+        """Escribe el video con los fps reales de la cámara, para que no se vea acelerado."""
+        import cv2
+
+        from sibi.modelo.videoteca import ruta_temporal_ascii
+
+        if not cuadros:
+            self.error.emit("No se recibió imagen de la cámara durante la grabación.")
+            return
+        ruta = ruta_temporal_ascii(".mp4")
+        fps = max(5.0, min(60.0, len(cuadros) / max(duracion, 0.1)))
+        alto, ancho = cuadros[0].shape[:2]
+        escritor = cv2.VideoWriter(str(ruta), cv2.VideoWriter_fourcc(*"mp4v"), fps, (ancho, alto))
+        for c in cuadros:
+            escritor.write(c)
+        escritor.release()
+        self.listo.emit(str(ruta))
+
+
 class HiloTarea(QThread):
     """Ejecuta una función lenta (traducir, escuchar) fuera de la interfaz."""
 

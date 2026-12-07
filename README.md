@@ -164,7 +164,11 @@ La interfaz sigue el Figma del proyecto (colores, tipografía Fredoka y Nunito, 
 - La cámara y la pantalla elegidas se guardan en `%APPDATA%\SIBI-SLB\config.json`.
 - Las muestras capturadas desde la app se guardan en `datos\landmarks` con códigos C01, C02… y entran al entrenamiento junto con las del dataset.
 
-**Videos de señas (texto → LSB):** mientras no haya base de datos, ponga los videos en `datos\videos_lsb\` con el nombre de la glosa: `HOLA.mp4`, `GRACIAS.mp4`, `A.mp4`… Si una palabra no tiene video, se deletrea con los videos de las letras.
+**Texto → LSB (Pipeline B):** los videos viven en `datos\videos_lsb\` (no se suben a GitHub).
+
+1. **Letras y números para deletrear:** doble clic en `crear_videos_letras.bat` y arrastre la carpeta del dataset. Por cada letra elige, entre todos los estudiantes, la foto que el modelo reconoce con más seguridad (confianza de MediaPipe × probabilidad del MLP), recorta solo la mano (no sale la cara) y crea un clip de 1 s. Las señas con video suelto en su carpeta (J, Z, CH, LL, Ñ, 10) usan ese video. Con `--estudiante 3` se limita a un solo estudiante.
+2. **Palabras:** en Administración → **Videos de señas** → «+ Agregar video», escriba la glosa (GRACIAS) y sus sinónimos (muchas gracias, te agradezco), y elija un archivo o **grábelo con la cámara** (cuenta 3‑2‑1). También puede copiar a mano `HOLA.mp4` en esa carpeta.
+3. **Cómo traduce:** busca primero las glosas y sinónimos más largos («por favor» es una sola seña), con plural y femenino («casas» → CASA); lo que no encuentra lo busca por significado con Sentence-BERT (PostgreSQL + pgvector si está configurado; si no, búsqueda local con `pip install -r requirements-opcional.txt`), y si tampoco, lo deletrea.
 
 ## 5. Base de datos (opcional al inicio)
 

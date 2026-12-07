@@ -214,12 +214,19 @@ class PantallaTraducir(QWidget):
         self.frase.setText("")
         self.mostrar_prediccion("", 0, "")
 
-    def poner_vocabulario(self, palabras: list[str]) -> None:
-        muestra = ", ".join(palabras[:8]) + ("…" if len(palabras) > 8 else "")
-        self.vocabulario.setText(
-            f"Vocabulario actual: {len(palabras)} señas con video ({muestra}). Las palabras que no están se buscan "
-            "por significado o se deletrean." if palabras else
-            "Aún no hay videos de señas. Copie los videos en datos\\videos_lsb con el nombre de la glosa (HOLA.mp4).")
+    def poner_vocabulario(self, palabras: list[str], letras: list[str] | None = None) -> None:
+        letras = letras or []
+        partes = []
+        if palabras:
+            muestra = ", ".join(palabras[:8]) + ("…" if len(palabras) > 8 else "")
+            partes.append(f"Vocabulario: {len(palabras)} señas con video ({muestra}).")
+        else:
+            partes.append("Aún no hay videos de palabras: agréguelos en Administración → Videos de señas.")
+        if letras:
+            partes.append(f"Deletreo: {len(letras)} letras y números con video; las palabras sin seña se deletrean.")
+        else:
+            partes.append("Para deletrear, cree los videos de las letras con crear_videos_letras.bat.")
+        self.vocabulario.setText(" ".join(partes))
 
     def poner_cola(self, glosas: list[str]) -> None:
         vaciar(self.chips)

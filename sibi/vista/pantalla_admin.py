@@ -58,9 +58,14 @@ class PantallaAdmin(QWidget):
     eliminar_sena = pyqtSignal(dict)
     alternar_sena = pyqtSignal(dict)
     restaurar_modelo = pyqtSignal(str)
+    agregar_video = pyqtSignal()
+    ver_video = pyqtSignal(str)
+    editar_video = pyqtSignal(str)
+    eliminar_video = pyqtSignal(str)
 
     SECCIONES = [("Entrenadores", "usuarios"), ("Señas entrenadas", "mano"),
-                 ("Versiones de modelos", "capas"), ("Bitácora", "historial")]
+                 ("Versiones de modelos", "capas"), ("Bitácora", "historial"), ("Videos de señas", "play")]
+    PAGINA_DE_SECCION = [0, 1, 2, 2, 3]
 
     def __init__(self) -> None:
         super().__init__()
@@ -103,6 +108,7 @@ class PantallaAdmin(QWidget):
         self.paginas.addWidget(self._pagina_entrenadores())
         self.paginas.addWidget(self._pagina_senas())
         self.paginas.addWidget(self._pagina_versiones())
+        self.paginas.addWidget(self._pagina_videos())
         capa = QHBoxLayout(self)
         capa.setContentsMargins(0, 0, 0, 0)
         capa.setSpacing(0)
@@ -261,11 +267,55 @@ class PantallaAdmin(QWidget):
             t.setItem(i, 1, item)
             _celda(t, i, 2, b["mensaje"])
 
+    # --- Videos de señas (Pipeline B, RF-14) ------------------------------
+    def _pagina_videos(self) -> QWidget:
+        w, c = self._contenedor()
+        cab = QHBoxLayout()
+        col = QVBoxLayout()
+        col.addWidget(texto("Videos de señas", "titulo"))
+        self.resumen_videos = texto("Videos que se muestran al usuario sordo cuando el oyente escribe o habla",
+                                    "secundario")
+        col.addWidget(self.resumen_videos)
+        cab.addLayout(col, stretch=1)
+        nuevo = boton("+ Agregar video", "primario")
+        nuevo.clicked.connect(self.agregar_video.emit)
+        cab.addWidget(nuevo, alignment=Qt.AlignTop)
+        c.addLayout(cab)
+        self.tabla_videos = _tabla(["Seña", "Sinónimos", "Tipo", "Acciones"])
+        self.tabla_videos.horizontalHeader().setSectionResizeMode(3, QHeaderView.Fixed)
+        self.tabla_videos.setColumnWidth(3, 300)
+        c.addWidget(self.tabla_videos, stretch=1)
+        for nota in ("Palabras: graba o elige un video por seña. Los sinónimos muestran el mismo video.",
+                     "Letras y números: se crean desde el dataset con crear_videos_letras.bat y sirven para "
+                     "deletrear las palabras que aún no tienen video."):
+            c.addWidget(texto(nota, "terciario"))
+        return w
+
+    def poner_videos(self, entradas: list) -> None:
+        palabras = [e for e in entradas if not e.es_letra]
+        letras = [e for e in entradas if e.es_letra]
+        self.resumen_videos.setText(f"{len(palabras)} palabras con video y {len(letras)} letras o números para deletrear")
+        t = self.tabla_videos
+        t.setRowCount(len(entradas))
+        for i, e in enumerate(entradas):
+            _celda(t, i, 0, e.glosa, True)
+            _celda(t, i, 1, ", ".join(s.lower() for s in e.sinonimos) or "—")
+            _celda(t, i, 2, "Letra / número" if e.es_letra else "Palabra")
+            ver = boton("Ver", "chico", "play", tema.TEXTO)
+            ver.clicked.connect(lambda _c, g=e.glosa: self.ver_video.emit(g))
+            botones = [ver]
+            if not e.es_letra:
+                editar, eliminar = boton("Sinónimos", "chico"), boton("Eliminar", "chico")
+                editar.clicked.connect(lambda _c, g=e.glosa: self.editar_video.emit(g))
+                eliminar.clicked.connect(lambda _c, g=e.glosa: self.eliminar_video.emit(g))
+                botones += [editar, eliminar]
+            t.setCellWidget(i, 3, _widget_celda(*botones))
+
     # --- navegación -----------------------------------------------------
     def ir(self, i: int) -> None:
         for j, b in enumerate(self.menu):
             b.setChecked(i == j)
-        self.paginas.setCurrentIndex(min(i, 2))
+        self.paginas.setCurrentIndex(self.PAGINA_DE_SECCION[min(i, len(self.PAGINA_DE_SECCION) - 1)])
 
     def permisos(self, rol: str) -> None:
         """El docente solo ve Señas entrenadas, Versiones y Bitácora; el administrador, todo."""

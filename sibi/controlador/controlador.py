@@ -17,7 +17,7 @@ import numpy as np
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
 from sibi.config import RAIZ_REPO, Configuracion
-from sibi.controlador.hilos import HiloCamara, HiloReproductor, HiloTarea
+from sibi.controlador.hilos import HiloCamara, HiloGrabacion, HiloReproductor, HiloTarea
 from sibi.modelo import bd, camara, entrenamiento
 from sibi.modelo.landmarks import LARGO_SECUENCIA, N_VALORES
 from sibi.modelo.reconocedor import Reconocedor
@@ -27,7 +27,7 @@ from sibi.modelo.voz import Sintetizador, escuchar
 from sibi.vista import tema
 from sibi.vista.dialogos import (
     DialogoAcceso, DialogoCamaraPantallas, DialogoConfirmar, DialogoEliminarSena, DialogoEntrenador,
-    DialogoModificarSena,
+    DialogoGrabarVideo, DialogoModificarSena, DialogoVideoSena,
 )
 from sibi.vista.pantalla_entrenar import MINIMO_PERSONAS, MUESTRAS_POR_PERSONA
 from sibi.vista.pantallas import GestorPantallas
@@ -119,11 +119,15 @@ class Controlador:
         a.eliminar_sena.connect(self.eliminar_sena)
         a.modificar_sena.connect(self.modificar_sena)
         a.restaurar_modelo.connect(self.restaurar_modelo)
+        a.agregar_video.connect(self.agregar_video)
+        a.ver_video.connect(self.ver_video)
+        a.editar_video.connect(self.editar_video)
+        a.eliminar_video.connect(self.eliminar_video)
         self.pantallas.cambio.connect(lambda _p: self.actualizar_pantallas())
 
     def mostrar(self) -> None:
         self.vista.show()
-        self.vista.traducir.poner_vocabulario(self.traductor.vocabulario())
+        self.vista.traducir.poner_vocabulario(self.traductor.vocabulario(), self.traductor.letras_disponibles())
         self.actualizar_pantallas()
         if self.reconocedor.mlp is None and self.reconocedor.gru is None:
             self.vista.mensaje("Aún no hay modelos entrenados: ejecute scripts\\entrenar.py o entrene desde «Entrenar».")
@@ -263,11 +267,11 @@ class Controlador:
     def _segmento(self, i: int) -> None:
         s = self._segmentos[i]
         if s.similitud is None:
-            detalle = f"«{s.glosa}»: sin seña para la palabra, se deletrea con el alfabeto manual"
+            detalle = f"«{s.texto or s.glosa}» no tiene seña propia: se deletrea con el alfabeto manual ({s.glosa})"
         elif s.similitud >= 0.999:
-            detalle = f"«{s.glosa}»: coincidencia exacta en el vocabulario"
+            detalle = f"«{s.texto or s.glosa}»: coincidencia exacta en el vocabulario ({s.glosa})"
         else:
-            detalle = f"seña más cercana: {s.glosa} · similitud {s.similitud:.2f} (Sentence-BERT)"
+            detalle = f"«{s.texto}» → seña más cercana: {s.glosa} · similitud {s.similitud:.2f} (Sentence-BERT)"
         self.vista.traducir.marcar_reproduccion(i, len(self._segmentos), s.glosa, detalle)
         self.interpretacion.marcar(i, len(self._segmentos), s.glosa)
 
@@ -484,6 +488,7 @@ class Controlador:
         a.poner_entrenadores(self.repo.usuarios("docente"))
         a.poner_senas(self.repo.senas())
         a.poner_versiones(self.repo.versiones(), self.repo.bitacora())
+        a.poner_videos(self.traductor.videoteca.entradas())
 
     def editar_entrenador(self, id_: int | None) -> None:
         actual = next((u for u in self.repo.usuarios() if u.id == id_), None)
@@ -557,6 +562,79 @@ class Controlador:
         self.recargar_modelos()
         self.vista.mensaje(f"Se restauró la versión anterior del modelo {nombre.upper()}.")
         self.refrescar_admin()
+
+    # ================================================================ Videos de señas (RF-14)
+    def _videos_cambiaron(self) -> None:
+        self.traductor.recargar()
+        self.vista.traducir.poner_vocabulario(self.traductor.vocabulario(), self.traductor.letras_disponibles())
+        self.refrescar_admin()
+
+    def agregar_video(self) -> None:
+        d = DialogoVideoSena(self.vista)
+        d.grabar.connect(lambda: self._grabar_para(d))
+        if not d.exec_():
+            return
+        glosa = d.glosa.text()
+        try:
+            e = self.traductor.videoteca.agregar(glosa, Path(d.ruta), d.sinonimos.text(),
+                                                 mover=self._es_temporal(d.ruta))
+        except (OSError, ValueError) as ex:
+            self.vista.mensaje(f"No se pudo guardar el video: {ex}")
+            return
+        self.repo.registrar(self.usuario.usuario if self.usuario else "?", f"Agregó el video de la seña {e.glosa}")
+        self.vista.mensaje(f"Video de «{e.glosa}» guardado. Ya se usa al traducir texto a seña.")
+        self._videos_cambiaron()
+
+    @staticmethod
+    def _es_temporal(ruta: str) -> bool:
+        import tempfile
+
+        r = Path(ruta).resolve()
+        return any(str(r).startswith(str(Path(t).resolve())) for t in (tempfile.gettempdir(), "C:/SIBI_tmp"))
+
+    def _grabar_para(self, dialogo_video) -> None:
+        self.detener_camara()  # la cámara no se puede abrir dos veces
+        g = DialogoGrabarVideo(dialogo_video, dialogo_video.glosa.text().strip().upper())
+        h = HiloGrabacion(self.config.camara_indice)
+        h.fotograma.connect(g.video.mostrar)
+        h.cuenta.connect(g.cuenta)
+        h.progreso.connect(g.progreso)
+        h.listo.connect(g.grabado)
+        h.error.connect(g.fallo)
+        g.pedir_grabacion.connect(h.grabar)
+        h.start()
+        aceptado = g.exec_()
+        h.detener()
+        if aceptado and g.ruta:
+            dialogo_video.poner_ruta(g.ruta)
+
+    def ver_video(self, glosa: str) -> None:
+        e = self.traductor.videoteca.buscar(glosa)
+        if not e:
+            return
+        from sibi.modelo.traductor_texto import Segmento
+
+        self.ir("traducir")
+        self.vista.traducir.pestanas.elegir(1)  # «De texto o voz a seña»
+        self.reproducir([Segmento(e.glosa, str(e.ruta), None, 1.0, e.glosa.lower())])
+
+    def editar_video(self, glosa: str) -> None:
+        e = self.traductor.videoteca.buscar(glosa)
+        if not e:
+            return
+        d = DialogoVideoSena(self.vista, e.glosa, ", ".join(s.lower() for s in e.sinonimos), str(e.ruta), editar=True)
+        if d.exec_():
+            self.traductor.videoteca.actualizar_sinonimos(e.glosa, d.sinonimos.text())
+            self.vista.mensaje(f"Sinónimos de «{e.glosa}» actualizados.")
+            self._videos_cambiaron()
+
+    def eliminar_video(self, glosa: str) -> None:
+        d = DialogoConfirmar(f"¿Eliminar el video de «{glosa}»?",
+                             "La palabra se deletreará hasta que se agregue otro video.", "Eliminar", self.vista)
+        if d.exec_():
+            self.traductor.videoteca.eliminar(glosa)
+            self.repo.registrar(self.usuario.usuario if self.usuario else "?", f"Eliminó el video de la seña {glosa}")
+            self._videos_cambiaron()
 
     # ================================================================ utilidades
     def _en_segundo_plano(self, funcion, al_terminar, *args, error=None) -> None:

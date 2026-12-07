@@ -67,6 +67,12 @@ Doble clic en **`abrir_app.bat`**.
 - Para **Administración** o **Entrenar**: usuario `admin`, contraseña `admin123`.
 - Para usar la segunda pantalla: conecte el monitor, presione **Windows + P** y elija **Extender**.
 
+## Paso 8. Texto a seña
+
+1. Doble clic en **`crear_videos_letras.bat`** y arrastre la carpeta del dataset: crea un video por letra y número para deletrear.
+2. En la app, **Administración → Videos de señas → + Agregar video** para grabar con la cámara las palabras (HOLA, GRACIAS…) y sus sinónimos.
+3. En **Traducir → De texto o voz a seña**, escriba una frase: las palabras con video se muestran como seña y las demás se deletrean.
+
 ## Errores comunes
 
 | Mensaje o problema | Qué hacer |
