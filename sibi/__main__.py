@@ -5,6 +5,14 @@ import sys
 
 
 def main() -> int:
+    # En Windows, TensorFlow debe cargarse ANTES que PyQt5: PyQt5 trae su propia
+    # copia de msvcp140.dll y, si entra primero, TensorFlow falla con
+    # "_pywrap_tensorflow_common.dll ... INITIALIZATION FAILED (0x45A)".
+    try:
+        import tensorflow  # noqa: F401
+    except Exception:  # la app sigue abriendo aunque falte TensorFlow
+        pass
+
     from PyQt5.QtCore import Qt
     from PyQt5.QtWidgets import QApplication
 
