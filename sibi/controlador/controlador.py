@@ -51,10 +51,24 @@ def _cargar_clasificador(ruta: Path):
     return Clasificador(ruta)
 
 
+def abrir_repositorio(config: Configuracion) -> tuple[Repositorio, str]:
+    """PostgreSQL si está configurado y tiene las tablas; si no, datos/sistema.json (RNF-04)."""
+    if config.bd_dsn:
+        try:
+            from sibi.modelo.repositorio_pg import RepositorioPG
+
+            if bd.esquema_existe(config.bd_dsn):
+                return RepositorioPG(config.bd_dsn), "PostgreSQL"
+        except Exception as e:
+            print(f"Aviso: no se pudo usar PostgreSQL ({e}).")
+    print("Aviso: se usan los datos locales (datos\\sistema.json). Para usar PostgreSQL ejecute configurar_postgres.bat.")
+    return Repositorio(), "local"
+
+
 class Controlador:
     def __init__(self, config: Configuracion | None = None, repo: Repositorio | None = None) -> None:
         self.config = config or Configuracion.cargar()
-        self.repo = repo or Repositorio()
+        self.repo, self.almacen = (repo, "local") if repo else abrir_repositorio(self.config)
         self.landmarks = self.repo.landmarks
         self.modelos = self.repo.modelos
         self.vista = VentanaPrincipal()
@@ -73,7 +87,8 @@ class Controlador:
 
         self.reconocedor = Reconocedor(umbral=self.config.umbral_confianza, estables=self.config.fotogramas_estables)
         self.recargar_modelos()
-        self.traductor = TraductorTexto(Path(self.config.carpeta_videos), self.config.bd_dsn)
+        self.traductor = TraductorTexto(Path(self.config.carpeta_videos),
+                                        self.config.bd_dsn if self.almacen == "PostgreSQL" else None)
         self._conectar()
 
     # ================================================================ arranque
@@ -420,6 +435,10 @@ class Controlador:
             previas = np.load(archivo) if archivo.exists() else None
             datos = np.concatenate([previas, nuevas]) if previas is not None and len(previas) else nuevas
             np.save(archivo, datos.astype(np.float32))
+            try:
+                self.repo.sincronizar_muestras()  # con PostgreSQL: registra el archivo en muestra_dataset
+            except Exception as e:
+                print(f"Aviso: no se pudo registrar la muestra en PostgreSQL ({e}).")
             meta = MUESTRAS_POR_PERSONA[c["tipo"]]
             if len(datos) >= meta:
                 self.vista.mensaje(f"La persona {c['persona']} ya tiene {len(datos)}: pulse «+ Otra persona».")
@@ -565,6 +584,11 @@ class Controlador:
 
     # ================================================================ Videos de señas (RF-14)
     def _videos_cambiaron(self) -> None:
+        if hasattr(self.repo, "sincronizar_videos"):
+            try:
+                self.repo.sincronizar_videos(self.traductor.videoteca.entradas())
+            except Exception as e:
+                print(f"Aviso: no se pudieron registrar los videos en PostgreSQL ({e}).")
         self.traductor.recargar()
         self.vista.traducir.poner_vocabulario(self.traductor.vocabulario(), self.traductor.letras_disponibles())
         self.refrescar_admin()

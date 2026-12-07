@@ -170,18 +170,29 @@ La interfaz sigue el Figma del proyecto (colores, tipografía Fredoka y Nunito, 
 2. **Palabras:** en Administración → **Videos de señas** → «+ Agregar video», escriba la glosa (GRACIAS) y sus sinónimos (muchas gracias, te agradezco), y elija un archivo o **grábelo con la cámara** (cuenta 3‑2‑1). También puede copiar a mano `HOLA.mp4` en esa carpeta.
 3. **Cómo traduce:** busca primero las glosas y sinónimos más largos («por favor» es una sola seña), con plural y femenino («casas» → CASA); lo que no encuentra lo busca por significado con Sentence-BERT (PostgreSQL + pgvector si está configurado; si no, búsqueda local con `pip install -r requirements-opcional.txt`), y si tampoco, lo deletrea.
 
-## 5. Base de datos (opcional al inicio)
+## 5. Base de datos PostgreSQL
 
-1. Instale PostgreSQL 15 o superior y la extensión [pgvector](https://github.com/pgvector/pgvector#windows).
-2. En pgAdmin cree la base: `CREATE DATABASE sibi_lsb;`
-3. Cree las tablas:
+Sin base de datos la app funciona igual con `datos\sistema.json` (RNF-04). Para usar PostgreSQL:
 
-   ```powershell
-   python scripts\crear_bd.py --dsn "postgresql://postgres:SU_CLAVE@localhost:5432/sibi_lsb"
-   ```
+1. Instale PostgreSQL 15 o superior (anote la contraseña del usuario `postgres`). pgvector es opcional: si no está, la búsqueda por significado se hace en Python.
+2. Doble clic en **`configurar_postgres.bat`**. Pide la contraseña **sin mostrarla** y la guarda en el archivo estándar de PostgreSQL (`%APPDATA%\postgresql\pgpass.conf`), nunca en el código. Luego crea la base `sibi_lsb`, sus tablas y pasa ahí los usuarios, estados de señas, bitácora, landmarks y videos. Se puede ejecutar varias veces sin duplicar.
+3. Abra la app: si la base responde, la usa; si no, vuelve a `sistema.json` con un aviso.
 
-4. Para que la app la use, defina la variable `SIBI_BD` con esa misma cadena (o edite `bd_dsn` en `config.json`).
-5. Búsqueda semántica con Sentence-BERT (descarga ~1 GB la primera vez): `pip install -r requirements-opcional.txt`.
+Qué se guarda en cada tabla:
+
+| Tabla | Contenido |
+| --- | --- |
+| `usuario`, `rol` | administradores y entrenadores (contraseña PBKDF2-SHA256, CI, certificado) |
+| `sena`, `categoria` | cada seña con su tipo, estado, versión y motivo de eliminación |
+| `muestra_dataset` | un registro por archivo de landmarks: seña, **código anónimo** (P01, C01…), partición y cantidad de muestras. Las coordenadas siguen en los `.npy` (no se guardan fotos) |
+| `video_sena` | la imagen o video de cada seña para texto → LSB (ruta relativa a `datos\`) |
+| `embedding_sena` | embeddings Sentence-BERT (768) de las palabras con video (`configurar_postgres.bat --embeddings`) |
+| `bitacora_entrenamiento` | quién hizo qué y cuándo |
+| `historial_traduccion` | cada traducción en ambas direcciones con su confianza y tiempo |
+
+Los ajustes respecto al diagrama ER de la tesis están explicados al inicio de `db\ajustes_app.sql`.
+
+Para probar con una base de pruebas: `set SIBI_BD_PRUEBA=postgresql://postgres:CLAVE@localhost:5432/sibi_prueba` y `python -m pytest`.
 
 ## 6. Pruebas
 

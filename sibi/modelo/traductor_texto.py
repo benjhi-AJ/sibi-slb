@@ -88,7 +88,13 @@ class TraductorTexto:
                 with bd.conectar(self.dsn) as con:
                     for glosa, (id_sena, ruta) in bd.glosas_con_video(con).items():
                         g = normalizar_glosa(glosa)
-                        dicc[g] = (id_sena, ruta, g)
+                        ruta = self._ruta_absoluta(ruta)
+                        if g in letras:
+                            letras[g] = (id_sena, ruta)
+                        elif g in dicc:
+                            dicc[g] = (id_sena, ruta, dicc[g][2])
+                        else:
+                            dicc[g] = (id_sena, ruta, g)
             except Exception as e:  # sin base de datos se sigue con la videoteca
                 print(f"Aviso: no se pudo leer la base de datos ({e}). Se usan solo los videos locales.")
                 self.dsn = None
@@ -97,6 +103,11 @@ class TraductorTexto:
         self._diccionario = dicc
         self._letras = letras
         self._indice_semantico = None
+
+    def _ruta_absoluta(self, ruta: str) -> str:
+        """En la base las rutas son relativas a la carpeta datos/ (videos_lsb/letras/A.png)."""
+        p = Path(ruta)
+        return str(p if p.is_absolute() else self.carpeta_videos.parent / p)
 
     # ------------------------------------------------------------ Sentence-BERT
     def _modelo(self):
@@ -138,8 +149,10 @@ class TraductorTexto:
                         filas = bd.buscar_por_embedding(con, emb)
                     if filas and filas[0][3] >= umbral:
                         id_sena, glosa, ruta, sim = filas[0]
-                        return Segmento(normalizar_glosa(glosa), ruta, id_sena, float(sim), texto)
-                    return None
+                        return Segmento(normalizar_glosa(glosa), self._ruta_absoluta(ruta), id_sena, float(sim), texto)
+                    if filas:
+                        return None
+                    # sin embeddings en la base: se sigue con la búsqueda local
                 except Exception as e:
                     print(f"Aviso: búsqueda semántica en la base de datos no disponible ({e}).")
         r = self._semantica_local(texto)

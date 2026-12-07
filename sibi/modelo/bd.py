@@ -18,15 +18,55 @@ def conectar(dsn: str):
     return psycopg.connect(dsn, connect_timeout=3)
 
 
-def crear_esquema(dsn: str) -> None:
-    """Crea las tablas (si no existen) y carga los datos iniciales."""
+def hay_pgvector(con) -> bool:
+    fila = con.execute("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'").fetchone()
+    return fila is not None
+
+
+def esquema_existe(dsn: str) -> bool:
+    try:
+        with conectar(dsn) as con:
+            return con.execute("SELECT to_regclass('public.sena')").fetchone()[0] is not None
+    except Exception:
+        return False
+
+
+def crear_base(dsn: str) -> bool:
+    """Crea la base de datos del DSN si no existe (conectándose a «postgres»). True si la creó."""
+    import psycopg
+    from psycopg import sql
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    datos = conninfo_to_dict(dsn)
+    nombre = datos.get("dbname") or "sibi_lsb"
+    with psycopg.connect(make_conninfo(dsn, dbname="postgres"), connect_timeout=5, autocommit=True) as con:
+        if con.execute("SELECT 1 FROM pg_database WHERE datname = %s", (nombre,)).fetchone():
+            return False
+        con.execute(sql.SQL("CREATE DATABASE {} ENCODING 'UTF8' TEMPLATE template0").format(sql.Identifier(nombre)))
+        return True
+
+
+def crear_esquema(dsn: str) -> dict:
+    """Crea las tablas (si no existen), aplica los ajustes y carga los datos iniciales.
+
+    Si el servidor no tiene pgvector, la columna de embeddings se crea como
+    ``real[]`` y la búsqueda por significado se hace en Python (más lenta, mismo resultado).
+    """
     esquema = (RAIZ_REPO / "db" / "esquema.sql").read_text(encoding="utf-8")
+    ajustes = (RAIZ_REPO / "db" / "ajustes_app.sql").read_text(encoding="utf-8")
     semillas = (RAIZ_REPO / "db" / "semillas.sql").read_text(encoding="utf-8")
     with conectar(dsn) as con:
+        vector = hay_pgvector(con)
         existe = con.execute("SELECT to_regclass('public.sena')").fetchone()[0]
         if not existe:
+            if not vector:
+                esquema = esquema.replace("CREATE EXTENSION IF NOT EXISTS vector;", "")
+                esquema = esquema.replace("vector(768)", "real[]")
+                esquema = "\n".join(linea for linea in esquema.splitlines() if "USING hnsw" not in linea)
             con.execute(esquema)
+        con.execute(ajustes)
         con.execute(semillas)
+    return {"creada": not existe, "pgvector": vector}
 
 
 def glosas_con_video(con) -> dict[str, tuple[int, str]]:

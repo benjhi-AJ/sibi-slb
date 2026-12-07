@@ -117,6 +117,7 @@ class Repositorio:
     def senas(self) -> list[dict]:
         """Señas con datos capturados: glosa, tipo, muestras, personas, versión y estado."""
         filas: dict[str, dict] = {}
+        metas = self._meta_senas()
         for tipo, carpeta in (("Estática", "estaticas"), ("Con movimiento", "dinamicas")):
             for d in sorted((self.landmarks / carpeta).glob("*")) if (self.landmarks / carpeta).exists() else []:
                 if not d.is_dir():
@@ -126,14 +127,28 @@ class Repositorio:
                     m = len(np.load(npy, mmap_mode="r"))
                     n += m
                     personas += m > 0
-                meta = self._s.senas.get(d.name, {})
+                meta = metas.get(d.name, {})
                 filas[d.name] = {"glosa": d.name, "tipo": tipo, "carpeta": carpeta, "muestras": n,
                                  "personas": personas, "version": meta.get("version", 1),
                                  "estado": meta.get("estado", "activa")}
         return sorted(filas.values(), key=lambda f: (f["tipo"] != "Estática", f["glosa"]))
 
+    def _meta_senas(self) -> dict[str, dict]:
+        """glosa -> {estado, version, motivo}."""
+        return self._s.senas
+
     def inactivas(self) -> set[str]:
-        return {g for g, m in self._s.senas.items() if m.get("estado") not in (None, "activa")}
+        return {g for g, m in self._meta_senas().items() if m.get("estado") not in (None, "activa")}
+
+    def _mover_al_archivo(self, glosa: str, carpeta: str) -> None:
+        origen = self.landmarks / carpeta / glosa
+        destino = self.datos / "archivo" / datetime.now().strftime("%Y%m%d-%H%M%S") / carpeta / glosa
+        if origen.exists():
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(origen), str(destino))
+
+    def sincronizar_muestras(self) -> None:
+        """Con PostgreSQL registra cada archivo de landmarks; con JSON no hace falta."""
 
     def poner_estado(self, glosa: str, estado: str, usuario: str, motivo: str = "") -> None:
         self._s.senas.setdefault(glosa, {})["estado"] = estado
@@ -143,11 +158,7 @@ class Repositorio:
 
     def archivar_sena(self, glosa: str, carpeta: str, usuario: str, motivo: str) -> None:
         """Elimina la seña del entrenamiento moviendo sus muestras a datos/archivo (30 días)."""
-        origen = self.landmarks / carpeta / glosa
-        destino = self.datos / "archivo" / datetime.now().strftime("%Y%m%d-%H%M%S") / carpeta / glosa
-        if origen.exists():
-            destino.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(origen), str(destino))
+        self._mover_al_archivo(glosa, carpeta)
         self._s.senas.setdefault(glosa, {}).update({"estado": "archivada", "motivo": motivo})
         self.registrar(usuario, f"Eliminó la seña «{glosa}» · motivo: {motivo}")
 
