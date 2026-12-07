@@ -34,12 +34,24 @@ PATRON_SENA = re.compile(r"^([A-Za-zÑñ]{1,2}|[Cc][Hh]|[Ll][Ll]|[Rr][Rr]|\d{1,2
 MINIMO_PERSONAS = 5
 
 
+def _quitar_duplicado(nombre: str) -> str:
+    """Convierte carpetas como "Aa", "CHch", "LLll" o "Ññ" (mayúscula + minúscula)
+    en la seña sola ("A", "CH", "LL", "Ñ"). "LL", "RR" o "10" no se tocan."""
+    n = nombre.strip()
+    if len(n) % 2 == 0 and len(n) >= 2:
+        mitad = len(n) // 2
+        a, b = n[:mitad], n[mitad:]
+        if a != b and a.upper() == b.upper() and a == a.upper() and b == b.lower():
+            return a
+    return n
+
+
 def es_nombre_sena(nombre: str) -> bool:
-    return bool(PATRON_SENA.match(nombre.strip()))
+    return bool(PATRON_SENA.match(_quitar_duplicado(nombre)))
 
 
 def normalizar_sena(nombre: str) -> str:
-    return nombre.strip().upper()
+    return _quitar_duplicado(nombre).upper()
 
 
 @dataclass

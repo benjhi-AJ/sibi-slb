@@ -74,3 +74,13 @@ def test_persona_por_posicion(tmp_path):
     personas = {(a.sena, a.ruta.parent.name): a.persona for a in inv.archivos}
     assert personas[("A", "Nueva carpeta (10)")] == "Est03"
     assert personas[("B", "Carpeta X")] == "Est01" and personas[("A", "Nueva carpeta")] == "Est01"
+
+
+def test_nombres_mayuscula_minuscula():
+    from sibi.modelo.dataset import es_nombre_sena, normalizar_sena
+    casos = {"Aa": "A", "CHch": "CH", "LLll": "LL", "Ññ": "Ñ", "RRrr": "RR",
+             "LL": "LL", "a": "A", "10": "10", "Zz": "Z"}
+    for carpeta, esperado in casos.items():
+        assert es_nombre_sena(carpeta), carpeta
+        assert normalizar_sena(carpeta) == esperado, carpeta
+    assert not es_nombre_sena("Alm1")
