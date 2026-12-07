@@ -126,7 +126,7 @@ class DialogoEntrenador(VentanaFlotante):
         guardar.clicked.connect(self._guardar)
         botones.addWidget(cancelar)
         botones.addWidget(guardar)
-        self.capa.addLayout(botones)
+        self.pie.addLayout(botones)
 
     def _mostrar_certificado(self) -> None:
         from pathlib import Path
@@ -188,7 +188,7 @@ class DialogoEliminarSena(VentanaFlotante):
         eliminar.clicked.connect(self._eliminar)
         botones.addWidget(cancelar)
         botones.addWidget(eliminar)
-        self.capa.addLayout(botones)
+        self.pie.addLayout(botones)
 
     def _eliminar(self) -> None:
         if not self.motivo.text().strip():
@@ -211,7 +211,7 @@ class DialogoConfirmar(VentanaFlotante):
         ok.clicked.connect(self.accept)
         botones.addWidget(cancelar)
         botones.addWidget(ok)
-        self.capa.addLayout(botones)
+        self.pie.addLayout(botones)
 
 
 class DialogoModificarSena(VentanaFlotante):
@@ -295,7 +295,7 @@ class DialogoCamaraPantallas(VentanaFlotante):
         self.capa.addLayout(fila3)
         guardar = boton("GUARDAR", "primario")
         guardar.clicked.connect(self.accept)
-        self.capa.addWidget(guardar)
+        self.pie.addWidget(guardar)  # siempre visible, aunque haya muchas cámaras
         self._pantallas = []
 
     def _monitor(self, numero: str, detalle: str) -> QLabel:
