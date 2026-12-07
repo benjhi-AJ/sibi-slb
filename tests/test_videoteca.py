@@ -72,13 +72,13 @@ def test_busqueda_por_significado_sin_base_de_datos(tmp_path):
     assert [s.glosa for s in t.traducir("mi hogar")][-1] == "CASA"
 
 
-def test_letras_como_imagen_png(tmp_path):
+def test_letras_como_imagen_webp(tmp_path):
     vt = Videoteca(tmp_path / "videos")
-    vt.agregar("A", _video(tmp_path / "o" / "a.png"), origen="letra")
+    vt.agregar("A", _video(tmp_path / "o" / "a.webp"), origen="letra")
     vt.agregar("J", _video(tmp_path / "o" / "j.mp4"), origen="letra")
     t = TraductorTexto(tmp_path / "videos", dsn=None, usar_sbert=False)
     rutas = [s.ruta_video for s in t.traducir("ja")]
-    assert rutas[0].endswith("J.mp4") and rutas[1].endswith("A.png")
+    assert rutas[0].endswith("J.mp4") and rutas[1].endswith("A.webp")
     # reemplazar un clip viejo .mp4 por la imagen .png borra el archivo anterior
-    vt.agregar("J", _video(tmp_path / "o" / "j2.png"), origen="letra")
+    vt.agregar("J", _video(tmp_path / "o" / "j2.webp"), origen="letra")
     assert not (tmp_path / "videos" / "letras" / "J.mp4").exists()

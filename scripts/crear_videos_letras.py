@@ -5,7 +5,7 @@ Usa lo que ya hay en el dataset, sin subir nada a internet:
 * Letras con FOTOS (A, B, C...): entre las fotos de TODOS los estudiantes
   elige la que el modelo entrenado reconoce con más seguridad (confianza de
   MediaPipe x probabilidad del MLP para esa letra), recorta la zona de la mano
-  (así no sale la cara) y la guarda como imagen PNG de 480 x 480. Una seña
+  (así no sale la cara) y la guarda como imagen WebP de 480 x 480 (20-40 KB, misma calidad que PNG). Una seña
   estática no necesita video: la app muestra la imagen 1,2 s.
 * Señas con VIDEO suelto en su carpeta (J, Z, CH, LL, Ñ, 10...): usa ese video,
   porque llevan movimiento. También lo recorta a la zona de la mano y, si es
@@ -27,7 +27,7 @@ Sin ``--estudiante`` se revisan ``--fotos-por-estudiante`` fotos de cada
 estudiante (8 por defecto, repartidas) y se queda la mejor. Con
 ``--estudiante N`` se usan solo las fotos de la subcarpeta N (1 = la primera,
 como en el Explorador), por ejemplo si solo un estudiante firmó el permiso
-para mostrar su mano.
+para mostrar su mano. ``--excluir Alm3,Alm7`` deja fuera a esos estudiantes.
 """
 from __future__ import annotations
 
@@ -91,12 +91,13 @@ def ajustar_cuadro(img):
     return lienzo
 
 
-def guardar_png(img, destino: Path) -> None:
+def guardar_imagen(img, destino: Path) -> None:
+    """WebP calidad 90: mucho más liviano que PNG, sin diferencia visible."""
     import cv2
 
-    ok, datos = cv2.imencode(".png", img, [cv2.IMWRITE_PNG_COMPRESSION, 6])
+    ok, datos = cv2.imencode(".webp", img, [cv2.IMWRITE_WEBP_QUALITY, 90])
     if not ok:
-        raise RuntimeError("No se pudo codificar la imagen PNG.")
+        raise RuntimeError("No se pudo codificar la imagen WebP.")
     datos.tofile(str(destino))
 
 
@@ -222,6 +223,7 @@ def principal() -> int:
     p.add_argument("--origen", required=True, type=Path, help="Carpeta del dataset (la que tiene A, B, C...)")
     p.add_argument("--destino", type=Path, default=RAIZ_REPO / "datos" / "videos_lsb")
     p.add_argument("--estudiante", type=int, help="Usar solo este estudiante (posición: 1 = primera subcarpeta)")
+    p.add_argument("--excluir", default="", help="Estudiantes que no deben aparecer, p. ej. Alm3,Alm7")
     p.add_argument("--fotos-por-estudiante", type=int, default=8, help="Fotos que se prueban por estudiante y letra")
     p.add_argument("--modelo", type=Path, default=RAIZ_REPO / "modelos" / "mlp.keras")
     p.add_argument("--sobrescribir", action="store_true", help="Rehace los clips que ya existen")
@@ -247,7 +249,7 @@ def principal() -> int:
             subcarpetas = sorted((d for d in carpeta.iterdir() if d.is_dir()), key=lambda d: ds.orden_natural(d.name))
             if not videos:  # también videos dentro de las subcarpetas de estudiantes
                 videos = [f for d in subcarpetas for f in sorted(d.iterdir()) if f.suffix.lower() in ds.EXT_VIDEO]
-            formato_ok = existente and (existente.ruta.suffix.lower() == ".png") != bool(videos)
+            formato_ok = existente and (existente.ruta.suffix.lower() == ".webp") != bool(videos)
             if existente and existente.es_letra and formato_ok and not args.sobrescribir:
                 print(f"  {sena:>3}: ya existe ({existente.ruta.name})")
                 hechas.append(sena)
@@ -264,12 +266,14 @@ def principal() -> int:
                         hechas.append(sena)
                         continue
                 temporal.unlink(missing_ok=True)
-                temporal = temporal.with_suffix(".png")
+                temporal = temporal.with_suffix(".webp")
                 grupos = [(d.name, sorted((f for f in d.iterdir() if f.suffix.lower() in ds.EXT_IMAGEN),
                                                      key=lambda f: ds.orden_natural(f.name)))
                           for i, d in enumerate(subcarpetas, start=1)]
                 if args.estudiante:
                     grupos = grupos[args.estudiante - 1:args.estudiante]
+                excluir = {x.strip().lower() for x in args.excluir.split(",") if x.strip()}
+                grupos = [g for g in grupos if g[0].lower() not in excluir]
                 grupos.append(("fotos sueltas", [f for f in sueltos if f.suffix.lower() in ds.EXT_IMAGEN]))
                 elegido = mejor_foto(extractor, clasificador, sena, grupos, args.fotos_por_estudiante)
                 if not elegido:
@@ -277,7 +281,7 @@ def principal() -> int:
                     print(f"  {sena:>3}: SIN CLIP (no hay video ni foto con la mano detectada)")
                     continue
                 img = leer_imagen(elegido["ruta"])
-                guardar_png(recortar_mano(img, elegido["puntos"]), temporal)
+                guardar_imagen(recortar_mano(img, elegido["puntos"]), temporal)
                 videoteca.agregar(sena, temporal, origen="letra", mover=True)
                 elegidas.append([sena, elegido["quien"], elegido["ruta"].name, f"{elegido['confianza']:.3f}",
                                  "" if elegido["prob"] is None else f"{elegido['prob']:.4f}"])

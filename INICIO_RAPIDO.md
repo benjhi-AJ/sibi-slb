@@ -69,7 +69,7 @@ Doble clic en **`abrir_app.bat`**.
 
 ## Paso 8. Texto a seña
 
-1. Doble clic en **`crear_videos_letras.bat`** y arrastre la carpeta del dataset: crea una imagen PNG recortada a la mano por letra y número (y un MP4 para J, Z, CH, LL, Ñ y 10). Si ya tenía letras de antes, agregue `--sobrescribir`.
+1. Doble clic en **`crear_videos_letras.bat`** y arrastre la carpeta del dataset: crea una imagen WebP recortada a la mano por letra y número (y un MP4 para J, Z, CH, LL, Ñ y 10). Si ya tenía letras de antes, agregue `--sobrescribir`.
 2. En la app, **Administración → Videos de señas → + Agregar video** para grabar con la cámara las palabras (HOLA, GRACIAS…) y sus sinónimos.
 3. En **Traducir → De texto o voz a seña**, escriba una frase: las palabras con video se muestran como seña y las demás se deletrean.
 
