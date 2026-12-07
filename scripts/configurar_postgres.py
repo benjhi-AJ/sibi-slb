@@ -49,10 +49,24 @@ def guardar_pgpass(host: str, puerto: int, usuario: str, clave: str) -> Path:
     return ruta
 
 
+def detectar_puerto(host: str) -> int:
+    """Primer puerto (5432 a 5435) donde responde un servidor (cualquier versión: 16, 17, 18...)."""
+    import socket
+
+    for puerto in (5432, 5433, 5434, 5435):
+        try:
+            with socket.create_connection((host, puerto), timeout=1.5):
+                return puerto
+        except OSError:
+            continue
+    return 0
+
+
 def principal() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--host", default="localhost")
-    p.add_argument("--puerto", type=int, default=5432)
+    p.add_argument("--puerto", type=int, default=0,
+                   help="Puerto de PostgreSQL. Si no se indica, se busca en 5432, 5433, 5434 y 5435")
     p.add_argument("--usuario", default="postgres")
     p.add_argument("--base", default="sibi_lsb")
     p.add_argument("--sin-clave", action="store_true", help="No pedir contraseña (ya está en pgpass)")
@@ -70,6 +84,14 @@ def principal() -> int:
     from sibi.modelo.repositorio_pg import RepositorioPG, copiar_desde_json
     from sibi.modelo.videoteca import Videoteca
 
+    if not a.puerto:
+        a.puerto = detectar_puerto(a.host)
+        if not a.puerto:
+            print("No se encontró PostgreSQL escuchando en los puertos 5432 a 5435.")
+            print("Abra «Servicios» (Windows + R, services.msc), inicie «postgresql-x64-NN» (16, 17 o 18)")
+            print("y revise la línea «port =» de C:\\Program Files\\PostgreSQL\\NN\\data\\postgresql.conf.")
+            return 1
+        print(f"PostgreSQL encontrado en el puerto {a.puerto}.")
     dsn = f"postgresql://{a.usuario}@{a.host}:{a.puerto}/{a.base}"
     if not a.sin_clave:
         print(f"Contraseña del usuario «{a.usuario}» de PostgreSQL (la que puso al instalarlo).")
@@ -87,7 +109,7 @@ def principal() -> int:
         if "password" in texto.lower() or "contrase" in texto.lower():
             print("  La contraseña no es correcta. Vuelva a ejecutar este programa.")
         elif "refused" in texto.lower() or "rechaz" in texto.lower():
-            print("  PostgreSQL no está encendido. Abra «Servicios» de Windows e inicie «postgresql-x64-…».")
+            print("  PostgreSQL no está encendido. Abra «Servicios» de Windows e inicie «postgresql-x64-NN» (16, 17 o 18).")
         return 1
     print(f"  Base «{a.base}» {'creada' if creada else 'ya existía'}.")
 
