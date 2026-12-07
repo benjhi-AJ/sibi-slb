@@ -14,9 +14,11 @@ CREATE TABLE "usuario" (
   "id_usuario" serial PRIMARY KEY,
   "id_rol" int NOT NULL,
   "nombres" varchar(120) NOT NULL,
-  "usuario" varchar(40) UNIQUE NOT NULL,
-  "correo_institucional" varchar(120) NOT NULL,
-  "hash_contrasena" char(60) NOT NULL,
+  "usuario" varchar(120) UNIQUE NOT NULL,
+  "ci" varchar(15) UNIQUE,
+  "correo_institucional" varchar(120) NOT NULL DEFAULT '',
+  "hash_contrasena" varchar(120) NOT NULL,
+  "vigencia_acreditacion" date,
   "respaldo_acreditacion" varchar(255),
   "activo" boolean NOT NULL DEFAULT true,
   "intentos_fallidos" smallint NOT NULL DEFAULT 0,
@@ -36,6 +38,7 @@ CREATE TABLE "sena" (
   "tipo" varchar(10) NOT NULL,
   "estado" varchar(20) NOT NULL DEFAULT 'borrador',
   "intentos_entrenamiento" smallint NOT NULL DEFAULT 0,
+  "version" smallint NOT NULL DEFAULT 1,
   "motivo_eliminacion" text,
   "fecha_archivado" timestamp,
   "fecha_registro" timestamp NOT NULL DEFAULT (now())
@@ -107,7 +110,15 @@ CREATE TABLE "historial_traduccion" (
 
 COMMENT ON COLUMN "rol"."nombre" IS 'administrador o docente';
 
-COMMENT ON COLUMN "usuario"."hash_contrasena" IS 'bcrypt';
+COMMENT ON COLUMN "usuario"."usuario" IS 'nombre de acceso; los docentes usan su correo o CI';
+
+COMMENT ON COLUMN "usuario"."ci" IS 'cédula de identidad; contraseña inicial del docente';
+
+COMMENT ON COLUMN "usuario"."hash_contrasena" IS 'bcrypt ($2b$, 60 caracteres); pbkdf2_sha256$sal$hash solo para usuarios importados de sistema.json, se pasa a bcrypt al iniciar sesión';
+
+COMMENT ON COLUMN "usuario"."vigencia_acreditacion" IS 'mes hasta el que vale el certificado LSB (día 1)';
+
+COMMENT ON COLUMN "usuario"."bloqueado_hasta" IS 'bloqueo de 15 min tras 5 intentos fallidos';
 
 COMMENT ON COLUMN "usuario"."activo" IS 'baja lógica';
 
@@ -117,15 +128,17 @@ COMMENT ON COLUMN "sena"."estado" IS 'borrador, capturando, validada, entrenando
 
 COMMENT ON COLUMN "sena"."intentos_entrenamiento" IS 'máximo 3';
 
+COMMENT ON COLUMN "sena"."version" IS 'sube cuando la seña cambia de forma y se vuelve a capturar';
+
 COMMENT ON COLUMN "embedding_sena"."embedding" IS 'pgvector; índice HNSW con vector_cosine_ops';
 
 COMMENT ON COLUMN "muestra_dataset"."particion" IS 'entrenamiento o validacion';
 
 COMMENT ON COLUMN "version_modelo"."tipo_modelo" IS 'MLP o GRU';
 
-COMMENT ON COLUMN "bitacora_entrenamiento"."accion" IS 'crear, capturar, aprobar, restaurar, desactivar, eliminar';
+COMMENT ON COLUMN "bitacora_entrenamiento"."accion" IS 'iniciar_sesion, bloquear, crear, editar, desactivar, reactivar, capturar, entrenar, aprobar, conservar, rechazar, eliminar, modificar, restaurar, cambiar_estado, error';
 
-COMMENT ON COLUMN "bitacora_entrenamiento"."detalle" IS 'motivo o error';
+COMMENT ON COLUMN "bitacora_entrenamiento"."detalle" IS 'texto que muestra la bitácora: motivo o error';
 
 COMMENT ON COLUMN "historial_traduccion"."direccion" IS 'A o B';
 
@@ -155,3 +168,6 @@ ALTER TABLE "historial_traduccion" ADD FOREIGN KEY ("id_sena") REFERENCES "sena"
 
 -- Búsqueda por similitud coseno (Pipeline B)
 CREATE INDEX "idx_embedding_hnsw" ON "embedding_sena" USING hnsw ("embedding" vector_cosine_ops);
+
+-- Bitácora más reciente primero (pantalla P10)
+CREATE INDEX "idx_bitacora_fecha" ON "bitacora_entrenamiento" ("fecha_hora" DESC);
