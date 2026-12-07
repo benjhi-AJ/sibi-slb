@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import numpy as np
 from PyQt5.QtCore import QThread, pyqtSignal
@@ -109,6 +110,8 @@ class HiloReproductor(QThread):
     segmento = pyqtSignal(int)  # índice del video que empieza
     terminado = pyqtSignal()
 
+    SEGUNDOS_IMAGEN = 1.2  # tiempo que se muestra cada letra estática
+
     def __init__(self, segmentos) -> None:
         super().__init__()
         self.segmentos = segmentos
@@ -125,6 +128,9 @@ class HiloReproductor(QThread):
             if not self._activo:
                 break
             self.segmento.emit(i)
+            if Path(seg.ruta_video).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                self._mostrar_imagen(seg.ruta_video)
+                continue
             cap = cv2.VideoCapture(seg.ruta_video)
             pausa = 1.0 / (cap.get(cv2.CAP_PROP_FPS) or 30)
             while self._activo:
@@ -136,6 +142,20 @@ class HiloReproductor(QThread):
                 time.sleep(max(0.0, pausa - (time.monotonic() - t0)))
             cap.release()
         self.terminado.emit()
+
+
+    def _mostrar_imagen(self, ruta: str) -> None:
+        """Letra estática: muestra la imagen SEGUNDOS_IMAGEN (se reenvía por si cambia el monitor)."""
+        import cv2
+
+        img = cv2.imdecode(np.fromfile(ruta, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            return
+        qimg = a_qimage(img)
+        fin = time.monotonic() + self.SEGUNDOS_IMAGEN
+        while self._activo and time.monotonic() < fin:
+            self.fotograma.emit(qimg)
+            time.sleep(0.1)
 
 
 class HiloGrabacion(QThread):

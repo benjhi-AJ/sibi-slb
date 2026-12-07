@@ -3,7 +3,9 @@
 Todo vive en una carpeta (por defecto ``datos/videos_lsb``)::
 
     videos_lsb/indice.csv          glosa;archivo;sinonimos;origen
-    videos_lsb/letras/A.mp4        dactilología (se crean con scripts/crear_videos_letras.py)
+    videos_lsb/letras/A.png        letra estática: imagen PNG recortada a la mano
+    videos_lsb/letras/J.mp4        letra con movimiento: video recortado a la mano
+                                   (ambas se crean con scripts/crear_videos_letras.py)
     videos_lsb/palabras/HOLA.mp4   señas de palabras (se agregan desde Administración)
 
 Los archivos se guardan con nombres sin tildes ni Ñ (``NIENIEO.mp4``) porque
@@ -22,6 +24,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 EXT_VIDEO = (".mp4", ".avi", ".mov", ".mkv", ".webm")
+EXT_IMAGEN = (".png", ".jpg", ".jpeg", ".webp")  # letras estáticas: una sola imagen
+EXT_MEDIOS = EXT_VIDEO + EXT_IMAGEN
+
+
+def es_imagen(ruta) -> bool:
+    return Path(ruta).suffix.lower() in EXT_IMAGEN
 INDICE = "indice.csv"
 CAMPOS = ["glosa", "archivo", "sinonimos", "origen"]
 
@@ -82,7 +90,7 @@ class Videoteca:
         en_indice = {e.ruta.resolve() for e in entradas.values()}
         if self.carpeta.exists():
             for archivo in sorted(self.carpeta.rglob("*")):
-                if archivo.suffix.lower() in EXT_VIDEO and archivo.resolve() not in en_indice:
+                if archivo.suffix.lower() in EXT_MEDIOS and archivo.resolve() not in en_indice:
                     glosa = glosa_de_archivo(archivo.stem)
                     if glosa and glosa not in entradas:
                         origen = "letra" if archivo.parent.name.lower() == "letras" else "carpeta"

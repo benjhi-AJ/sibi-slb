@@ -1,18 +1,21 @@
-"""Crea los videos del alfabeto y los números para deletrear (Pipeline B, texto -> LSB).
+"""Crea las imágenes y videos del alfabeto y los números para deletrear (texto -> LSB).
 
 Usa lo que ya hay en el dataset, sin subir nada a internet:
 
 * Letras con FOTOS (A, B, C...): entre las fotos de TODOS los estudiantes
   elige la que el modelo entrenado reconoce con más seguridad (confianza de
   MediaPipe x probabilidad del MLP para esa letra), recorta la zona de la mano
-  (así no sale la cara) y la convierte en un clip de 1 s.
+  (así no sale la cara) y la guarda como imagen PNG de 480 x 480. Una seña
+  estática no necesita video: la app muestra la imagen 1,2 s.
 * Señas con VIDEO suelto en su carpeta (J, Z, CH, LL, Ñ, 10...): usa ese video,
-  porque llevan movimiento.
+  porque llevan movimiento. También lo recorta a la zona de la mano y, si es
+  largo, se queda con los 2,5 s de más movimiento. Se guarda en MP4.
 * Carpetas con fotos sueltas sin subcarpetas de estudiante (los números 1 a 9):
   toma la primera foto donde se detecta la mano.
 
-Los clips quedan en datos/videos_lsb/letras y se registran en
-datos/videos_lsb/indice.csv. La app los usa para deletrear cualquier palabra
+Los archivos quedan en datos/videos_lsb/letras, se registran en
+datos/videos_lsb/indice.csv y la foto elegida para cada letra se anota en
+datos/videos_lsb/elegidas.csv (letra, estudiante, foto, confianza, probabilidad). La app los usa para deletrear cualquier palabra
 que todavía no tenga video propio.
 
 Ejemplo (Windows, con el entorno activado):
@@ -43,7 +46,7 @@ from sibi.modelo.videoteca import Videoteca, ruta_temporal_ascii  # noqa: E402
 
 LADO = 480  # clips cuadrados de 480 x 480
 FPS = 30
-SEGUNDOS_FOTO = 1.0
+SEGUNDOS_RECORTE = 2.5  # videos largos (repiten la seña): se deja el tramo de más movimiento
 
 
 def leer_imagen(ruta: Path):
@@ -88,42 +91,83 @@ def ajustar_cuadro(img):
     return lienzo
 
 
-def escribir_clip(cuadros, destino: Path) -> None:
+def guardar_png(img, destino: Path) -> None:
     import cv2
 
-    escritor = cv2.VideoWriter(str(destino), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (LADO, LADO))
-    if not escritor.isOpened():
-        raise RuntimeError("OpenCV no pudo crear el video (códec mp4v).")
-    for c in cuadros:
-        escritor.write(c)
-    escritor.release()
+    ok, datos = cv2.imencode(".png", img, [cv2.IMWRITE_PNG_COMPRESSION, 6])
+    if not ok:
+        raise RuntimeError("No se pudo codificar la imagen PNG.")
+    datos.tofile(str(destino))
 
 
-def clip_de_foto(img, destino: Path) -> None:
-    n = int(FPS * SEGUNDOS_FOTO)
-    negro = np.zeros_like(img)
-    entrada = [(negro * (1 - a) + img * a).astype(np.uint8) for a in np.linspace(0.3, 1, 4)]
-    escribir_clip(entrada + [img] * (n - len(entrada)), destino)
+def caja_mano(puntos_por_cuadro: list, ancho: int, alto: int, margen: float = 0.6):
+    """Cuadrado que contiene la mano en todos los cuadros del video (x0, y0, lado) o None."""
+    validos = [p for p in puntos_por_cuadro if p is not None]
+    if not validos:
+        return None
+    todos = np.concatenate(validos)
+    xs, ys = todos[:, 0] * ancho, todos[:, 1] * alto
+    cx, cy = (xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2
+    lado = int(min(max(max(xs.max() - xs.min(), ys.max() - ys.min()) * (1 + 2 * margen), 160), max(ancho, alto)))
+    lado = min(lado, ancho, alto)
+    x0 = int(np.clip(cx - lado / 2, 0, ancho - lado))
+    y0 = int(np.clip(cy - lado / 2, 0, alto - lado))
+    return x0, y0, lado
 
 
-def clip_de_video(origen: Path, destino: Path) -> int:
-    """Copia el video a una ruta sin tildes, lo lee y lo reescribe en 480 x 480."""
+def tramo_con_mas_movimiento(puntos_por_cuadro: list, fps: float) -> tuple[int, int]:
+    n = len(puntos_por_cuadro)
+    largo = int(round(SEGUNDOS_RECORTE * fps))
+    if n <= largo * 1.6:
+        return 0, n
+    mov = np.zeros(n)
+    for i in range(1, n):
+        a, b = puntos_por_cuadro[i - 1], puntos_por_cuadro[i]
+        if a is not None and b is not None:
+            mov[i] = float(np.abs(a - b).sum())
+    acumulado = np.convolve(mov, np.ones(largo), mode="valid")
+    inicio = int(np.argmax(acumulado))
+    return inicio, inicio + largo
+
+
+def clip_de_video(extractor_video, origen: Path, destino: Path) -> int:
+    """Lee el video (copiado a una ruta sin tildes), lo recorta a la mano y lo guarda en MP4."""
     import cv2
 
     temporal = ruta_temporal_ascii(origen.suffix.lower())
     shutil.copyfile(origen, temporal)
     cap = cv2.VideoCapture(str(temporal))
-    cuadros = []
+    fps = cap.get(cv2.CAP_PROP_FPS) or FPS
+    cuadros, puntos = [], []
     while True:
         ok, frame = cap.read()
         if not ok:
             break
-        cuadros.append(ajustar_cuadro(frame))
+        lado = max(frame.shape[:2])
+        if lado > 1280:
+            f = 1280 / lado
+            frame = cv2.resize(frame, (int(frame.shape[1] * f), int(frame.shape[0] * f)), interpolation=cv2.INTER_AREA)
+        r = extractor_video.procesar(frame, int(len(cuadros) * 1000 / fps))
+        cuadros.append(frame)
+        puntos.append(extractor_video.ultimos_puntos.copy() if r is not None else None)
     cap.release()
     temporal.unlink(missing_ok=True)
-    if cuadros:
-        escribir_clip(cuadros, destino)
-    return len(cuadros)
+    if not cuadros:
+        return 0
+    a, b = tramo_con_mas_movimiento(puntos, fps)
+    cuadros, puntos = cuadros[a:b], puntos[a:b]
+    alto, ancho = cuadros[0].shape[:2]
+    caja = caja_mano(puntos, ancho, alto)
+    if caja:
+        x0, y0, lado = caja
+        salida = [cv2.resize(c[y0:y0 + lado, x0:x0 + lado], (LADO, LADO), interpolation=cv2.INTER_AREA) for c in cuadros]
+    else:
+        salida = [ajustar_cuadro(c) for c in cuadros]
+    escritor = cv2.VideoWriter(str(destino), cv2.VideoWriter_fourcc(*"mp4v"), fps, (LADO, LADO))
+    for c in salida:
+        escritor.write(c)
+    escritor.release()
+    return len(salida)
 
 
 def repartidas(fotos: list[Path], n: int) -> list[Path]:
@@ -193,28 +237,34 @@ def principal() -> int:
     carpetas = sorted((d for d in args.origen.iterdir() if d.is_dir() and ds.es_nombre_sena(d.name)),
                       key=lambda d: ds.orden_natural(ds.normalizar_sena(d.name)))
     clasificador = cargar_clasificador(args.modelo)
+    elegidas: list[list] = []
     with ExtractorLandmarks("imagen") as extractor:
         for carpeta in carpetas:
             sena = ds.normalizar_sena(carpeta.name)
             existente = videoteca.buscar(sena)
-            if existente and existente.es_letra and not args.sobrescribir:
-                print(f"  {sena:>3}: ya existe ({existente.ruta.name})")
-                hechas.append(sena)
-                continue
             sueltos = sorted((f for f in carpeta.iterdir() if f.is_file()), key=lambda f: ds.orden_natural(f.name))
             videos = [f for f in sueltos if f.suffix.lower() in ds.EXT_VIDEO]
             subcarpetas = sorted((d for d in carpeta.iterdir() if d.is_dir()), key=lambda d: ds.orden_natural(d.name))
             if not videos:  # también videos dentro de las subcarpetas de estudiantes
                 videos = [f for d in subcarpetas for f in sorted(d.iterdir()) if f.suffix.lower() in ds.EXT_VIDEO]
+            formato_ok = existente and (existente.ruta.suffix.lower() == ".png") != bool(videos)
+            if existente and existente.es_letra and formato_ok and not args.sobrescribir:
+                print(f"  {sena:>3}: ya existe ({existente.ruta.name})")
+                hechas.append(sena)
+                continue
             temporal = ruta_temporal_ascii(".mp4")
             try:
                 if videos:
-                    n = clip_de_video(videos[0], temporal)
+                    with ExtractorLandmarks("video") as extractor_video:
+                        n = clip_de_video(extractor_video, videos[0], temporal)
                     if n:
                         videoteca.agregar(sena, temporal, origen="letra", mover=True)
-                        print(f"  {sena:>3}: video «{videos[0].name}» ({n} cuadros)")
+                        print(f"  {sena:>3}: video «{videos[0].name}» recortado a la mano ({n} cuadros)")
+                        elegidas.append([sena, "video", videos[0].name, "", ""])
                         hechas.append(sena)
                         continue
+                temporal.unlink(missing_ok=True)
+                temporal = temporal.with_suffix(".png")
                 grupos = [(d.name, sorted((f for f in d.iterdir() if f.suffix.lower() in ds.EXT_IMAGEN),
                                                      key=lambda f: ds.orden_natural(f.name)))
                           for i, d in enumerate(subcarpetas, start=1)]
@@ -227,8 +277,10 @@ def principal() -> int:
                     print(f"  {sena:>3}: SIN CLIP (no hay video ni foto con la mano detectada)")
                     continue
                 img = leer_imagen(elegido["ruta"])
-                clip_de_foto(recortar_mano(img, elegido["puntos"]), temporal)
+                guardar_png(recortar_mano(img, elegido["puntos"]), temporal)
                 videoteca.agregar(sena, temporal, origen="letra", mover=True)
+                elegidas.append([sena, elegido["quien"], elegido["ruta"].name, f"{elegido['confianza']:.3f}",
+                                 "" if elegido["prob"] is None else f"{elegido['prob']:.4f}"])
                 detalle = f"confianza mano {elegido['confianza']:.2f}"
                 if elegido["prob"] is not None:
                     detalle += f", modelo {elegido['prob']:.0%}"
@@ -238,7 +290,20 @@ def principal() -> int:
             finally:
                 temporal.unlink(missing_ok=True)
 
-    print(f"\nListo: {len(hechas)} clips en {args.destino / 'letras'}")
+    if elegidas:
+        import csv
+
+        anteriores = {}
+        archivo = args.destino / "elegidas.csv"
+        if archivo.exists():
+            with archivo.open(encoding="utf-8-sig", newline="") as f:
+                anteriores = {fila[0]: fila for fila in list(csv.reader(f, delimiter=";"))[1:] if fila}
+        anteriores.update({fila[0]: fila for fila in elegidas})
+        with archivo.open("w", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f, delimiter=";")
+            w.writerow(["letra", "estudiante", "archivo", "confianza_mano", "probabilidad_modelo"])
+            w.writerows(sorted(anteriores.values(), key=lambda fila: ds.orden_natural(fila[0])))
+    print(f"\nListo: {len(hechas)} letras y números en {args.destino / 'letras'}")
     alfabeto = "A B C CH D E F G H I J K L LL M N Ñ O P Q R RR S T U V W X Y Z 1 2 3 4 5 6 7 8 9 10".split()
     sin_nada = [s for s in alfabeto if s not in hechas and s not in faltan]
     if faltan or sin_nada:
