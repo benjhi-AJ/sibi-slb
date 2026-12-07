@@ -5,6 +5,7 @@ numpy>=1.26
 tensorflow>=2.16
 PyQt5>=5.15
 psycopg[binary]>=3.1
+bcrypt>=4.1
 pyttsx3>=2.90
 SpeechRecognition>=3.10
 PyAudio>=0.2.14

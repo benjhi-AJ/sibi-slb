@@ -12,13 +12,15 @@ Table usuario {
   id_usuario serial [pk]
   id_rol int [not null, ref: > rol.id_rol]
   nombres varchar(120) [not null]
-  usuario varchar(40) [not null, unique]
-  correo_institucional varchar(120) [not null]
-  hash_contrasena char(60) [not null, note: 'bcrypt']
+  usuario varchar(120) [not null, unique, note: 'los docentes usan su correo o CI']
+  ci varchar(15) [unique, note: 'contraseña inicial del docente']
+  correo_institucional varchar(120) [not null, default: '']
+  hash_contrasena varchar(120) [not null, note: 'bcrypt']
+  vigencia_acreditacion date [note: 'mes hasta el que vale el certificado LSB']
   respaldo_acreditacion varchar(255)
   activo boolean [not null, default: true, note: 'baja lógica']
   intentos_fallidos smallint [not null, default: 0]
-  bloqueado_hasta timestamp
+  bloqueado_hasta timestamp [note: '15 min tras 5 intentos fallidos']
 }
 
 Table categoria {
@@ -34,6 +36,7 @@ Table sena {
   tipo varchar(10) [not null, note: 'estatica o dinamica']
   estado varchar(20) [not null, default: 'borrador', note: 'borrador, capturando, validada, entrenando, activa, inactiva, en_modificacion, rechazada, archivada']
   intentos_entrenamiento smallint [not null, default: 0, note: 'máximo 3']
+  version smallint [not null, default: 1, note: 'sube al recapturar la seña']
   motivo_eliminacion text
   fecha_archivado timestamp
   fecha_registro timestamp [not null, default: `now()`]
@@ -87,9 +90,13 @@ Table bitacora_entrenamiento {
   id_evento serial [pk]
   id_usuario int [not null, ref: > usuario.id_usuario]
   id_sena int [ref: > sena.id_sena]
-  accion varchar(20) [not null, note: 'crear, capturar, aprobar, restaurar, desactivar, eliminar']
+  accion varchar(20) [not null, note: 'iniciar_sesion, bloquear, crear, editar, desactivar, reactivar, capturar, entrenar, aprobar, conservar, rechazar, eliminar, modificar, restaurar, cambiar_estado, error']
   detalle text [note: 'motivo o error']
   fecha_hora timestamp [not null, default: `now()`]
+
+  indexes {
+    fecha_hora [name: 'idx_bitacora_fecha']
+  }
 }
 
 Table historial_traduccion {

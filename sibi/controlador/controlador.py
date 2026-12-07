@@ -21,7 +21,7 @@ from sibi.controlador.hilos import HiloCamara, HiloReproductor, HiloTarea
 from sibi.modelo import bd, camara, entrenamiento
 from sibi.modelo.landmarks import LARGO_SECUENCIA, N_VALORES
 from sibi.modelo.reconocedor import Reconocedor
-from sibi.modelo.repositorio import Repositorio
+from sibi.modelo.repositorio import Repositorio, abrir_repositorio
 from sibi.modelo.traductor_texto import TraductorTexto
 from sibi.modelo.voz import Sintetizador, escuchar
 from sibi.vista import tema
@@ -54,7 +54,10 @@ def _cargar_clasificador(ruta: Path):
 class Controlador:
     def __init__(self, config: Configuracion | None = None, repo: Repositorio | None = None) -> None:
         self.config = config or Configuracion.cargar()
-        self.repo = repo or Repositorio()
+        aviso_bd = ""
+        if repo is None:
+            repo, aviso_bd = abrir_repositorio(self.config.bd_dsn)
+        self.repo = repo
         self.landmarks = self.repo.landmarks
         self.modelos = self.repo.modelos
         self.vista = VentanaPrincipal()
@@ -75,6 +78,8 @@ class Controlador:
         self.recargar_modelos()
         self.traductor = TraductorTexto(Path(self.config.carpeta_videos), self.config.bd_dsn)
         self._conectar()
+        if aviso_bd:
+            self.vista.mensaje(aviso_bd)
 
     # ================================================================ arranque
     def _conectar(self) -> None:
@@ -149,7 +154,7 @@ class Controlador:
         if d.exec_():
             self.usuario = d.usuario
             self.vista.sesion(self.usuario)
-            self.repo.registrar(self.usuario.usuario, "Inició sesión")
+            self.repo.registrar(self.usuario.usuario, "Inició sesión", accion="iniciar_sesion")
             return True
         return False
 
@@ -432,7 +437,8 @@ class Controlador:
         self.vista.captura.entrenando(0)
         self._intentos[glosa] = self._intentos.get(glosa, 0) + 1
         usuario = self.usuario.usuario if self.usuario else "?"
-        self.repo.registrar(usuario, f"Inició el entrenamiento con «{glosa}» (intento {self._intentos[glosa]})")
+        self.repo.registrar(usuario, f"Inició el entrenamiento con «{glosa}» (intento {self._intentos[glosa]})",
+                           accion="entrenar", glosa=glosa)
 
         def listo(r):
             self.vista.captura.entrenando(-1)
@@ -446,7 +452,8 @@ class Controlador:
 
         def error(e: str):
             self.vista.captura.entrenando(-1)
-            self.repo.registrar(usuario, f"Error técnico al entrenar «{glosa}»: {e}; modelo vigente sin cambios")
+            self.repo.registrar(usuario, f"Error técnico al entrenar «{glosa}»: {e}; modelo vigente sin cambios",
+                               accion="error", glosa=glosa)
             self.vista.resultado.mostrar_error(e, glosa, self._conteo()[0])
             self.ir("resultado")
 
@@ -459,14 +466,16 @@ class Controlador:
         entrenamiento.activar_candidato(self.modelos, tipo)
         nombre = entrenamiento.NOMBRE[tipo].upper()
         self.repo.registrar(self.usuario.usuario if self.usuario else "?",
-                            f"Activó el modelo {nombre} v{self._resultado.version} (nueva seña {self._captura['glosa']})")
+                            f"Activó el modelo {nombre} v{self._resultado.version} (nueva seña {self._captura['glosa']})",
+                            accion="aprobar", glosa=self._captura["glosa"] or None)
         self.recargar_modelos()
         self.vista.mensaje(f"Modelo {nombre} v{self._resultado.version} activado. La versión anterior quedó guardada.")
         self.ir("entrenar")
 
     def conservar_modelo(self) -> None:
         entrenamiento.descartar_candidato(self.modelos, self._captura["tipo"])
-        self.repo.registrar(self.usuario.usuario if self.usuario else "?", "Conservó la versión anterior del modelo")
+        self.repo.registrar(self.usuario.usuario if self.usuario else "?", "Conservó la versión anterior del modelo",
+                           accion="conservar")
         self.vista.mensaje("Se conservó la versión anterior del modelo.")
         self.ir("entrenar")
 
@@ -494,11 +503,11 @@ class Controlador:
         try:
             if actual:
                 self.repo.actualizar_usuario(id_, **datos)
-                self.repo.registrar(self.usuario.usuario, f"Editó al entrenador {datos['nombres']}")
+                self.repo.registrar(self.usuario.usuario, f"Editó al entrenador {datos['nombres']}", accion="editar")
             else:
                 usuario = datos["correo"] or datos["ci"]
                 self.repo.crear_usuario(datos.pop("nombres"), usuario, "docente", contrasena=datos["ci"], **datos)
-                self.repo.registrar(self.usuario.usuario, f"Registró al entrenador {usuario}")
+                self.repo.registrar(self.usuario.usuario, f"Registró al entrenador {usuario}", accion="crear")
                 self.vista.mensaje(f"Entrenador creado. Usuario: {usuario} · contraseña inicial: su CI.")
         except ValueError as e:
             self.vista.mensaje(str(e))
@@ -513,7 +522,8 @@ class Controlador:
             if not d.exec_():
                 return
         self.repo.actualizar_usuario(id_, activo=not u.activo)
-        self.repo.registrar(self.usuario.usuario, f"{'Desactivó' if u.activo else 'Reactivó'} a {u.nombres}")
+        self.repo.registrar(self.usuario.usuario, f"{'Desactivó' if u.activo else 'Reactivó'} a {u.nombres}",
+                           accion="desactivar" if u.activo else "reactivar")
         self.vista.mensaje(f"{u.nombres} fue {'desactivado' if u.activo else 'reactivado'}.")
         self.refrescar_admin()
 

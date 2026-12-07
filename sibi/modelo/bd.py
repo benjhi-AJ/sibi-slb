@@ -19,14 +19,15 @@ def conectar(dsn: str):
 
 
 def crear_esquema(dsn: str) -> None:
-    """Crea las tablas (si no existen) y carga los datos iniciales."""
-    esquema = (RAIZ_REPO / "db" / "esquema.sql").read_text(encoding="utf-8")
-    semillas = (RAIZ_REPO / "db" / "semillas.sql").read_text(encoding="utf-8")
+    """Crea las tablas (si no existen), aplica db/migraciones y carga los datos iniciales."""
+    db = RAIZ_REPO / "db"
     with conectar(dsn) as con:
         existe = con.execute("SELECT to_regclass('public.sena')").fetchone()[0]
         if not existe:
-            con.execute(esquema)
-        con.execute(semillas)
+            con.execute((db / "esquema.sql").read_text(encoding="utf-8"))
+        for migracion in sorted((db / "migraciones").glob("*.sql")):
+            con.execute(migracion.read_text(encoding="utf-8"))
+        con.execute((db / "semillas.sql").read_text(encoding="utf-8"))
 
 
 def glosas_con_video(con) -> dict[str, tuple[int, str]]:

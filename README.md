@@ -22,7 +22,8 @@ sibi/
     traductor_texto.py  texto → videos LSB, deletreo con letras (RF-09 a RF-12)
     voz.py            texto a voz y voz a texto (RF-06, RF-07)
     bd.py             PostgreSQL + pgvector, historial (RF-10, RF-13)
-    repositorio.py    usuarios, estado de señas, versiones y bitácora
+    repositorio.py    usuarios, estado de señas, versiones y bitácora (PostgreSQL o sistema.json)
+    contrasenas.py    bcrypt para usuario.hash_contrasena
     entrenamiento.py  reentrenar, validar umbrales y activar el modelo (RF-21)
     dataset.py        lectura del dataset y partición por personas
   vista/         capa Vista (PyQt5)
@@ -36,7 +37,8 @@ sibi/
 scripts/
   extraer_landmarks.py   dataset crudo (fotos y videos) → landmarks livianos
   entrenar.py            entrena MLP o GRU y mide la exactitud
-  crear_bd.py            crea las tablas en PostgreSQL
+  crear_bd.py            crea o actualiza las tablas en PostgreSQL
+  migrar_json_a_bd.py    pasa datos\sistema.json a PostgreSQL
 db/esquema.sql           modelo relacional de la tesis (sibi_lsb.dbml)
 tests/                   pruebas automáticas (pytest)
 ```
@@ -176,8 +178,20 @@ La interfaz sigue el Figma del proyecto (colores, tipografía Fredoka y Nunito, 
    python scripts\crear_bd.py --dsn "postgresql://postgres:SU_CLAVE@localhost:5432/sibi_lsb"
    ```
 
+   Si la base ya existía, el mismo comando la actualiza (aplica `db\migraciones\`). Se puede ejecutar varias veces.
 4. Para que la app la use, defina la variable `SIBI_BD` con esa misma cadena (o edite `bd_dsn` en `config.json`).
-5. Búsqueda semántica con Sentence-BERT (descarga ~1 GB la primera vez): `pip install -r requirements-opcional.txt`.
+   Al abrir, la app guarda **usuarios, estado de las señas y bitácora** en PostgreSQL. Si la base no responde, avisa
+   y sigue con `datos\sistema.json` (RNF-04).
+   - Primer uso: usuario `admin`, contraseña `admin123`. Contraseñas con bcrypt.
+   - Tras 5 contraseñas incorrectas la cuenta se bloquea 15 minutos; al reactivarla en Administración se desbloquea.
+5. Si ya usó el programa sin base de datos, pase sus datos una sola vez:
+
+   ```powershell
+   python scripts\migrar_json_a_bd.py --dsn "postgresql://postgres:SU_CLAVE@localhost:5432/sibi_lsb"
+   ```
+
+   Copia usuarios (con sus contraseñas), estado de las señas y bitácora, y renombra el archivo a `sistema.json.migrado`.
+6. Búsqueda semántica con Sentence-BERT (descarga ~1 GB la primera vez): `pip install -r requirements-opcional.txt`.
 
 ## 6. Pruebas
 
@@ -185,6 +199,9 @@ La interfaz sigue el Figma del proyecto (colores, tipografía Fredoka y Nunito, 
 pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+Las pruebas de PostgreSQL (`tests\test_repositorio_bd.py`) se ejecutan solo si define `SIBI_BD_PRUEBA` con una base
+**vacía que se puede borrar**, por ejemplo `postgresql://postgres:SU_CLAVE@localhost:5432/sibi_prueba`.
 
 ## Privacidad (RNF-08)
 
@@ -201,7 +218,8 @@ python -m pytest
 | RF-07, RF-08 Voz y teclado | `vista/ventana_principal.py`, `modelo/voz.py` |
 | RF-09 a RF-12 Búsqueda y reproducción de videos | `modelo/traductor_texto.py`, `controlador/` |
 | RF-13 Historial | `modelo/bd.py` |
+| Usuarios, bloqueo, estado de señas y bitácora en PostgreSQL | `modelo/repositorio.py`, `modelo/contrasenas.py` |
 | RF-30 a RF-33, RNF-17, RNF-18 Segunda pantalla | `vista/` |
 | RNF-04 Sin internet | MediaPipe y modelos locales; Vosk opcional para voz |
 
-Pendiente para siguientes versiones: guardar usuarios, señas y bitácora en PostgreSQL (hoy en `datos\sistema.json`), carga de videos y embeddings a la base de datos (RF-14) y adjuntar el video de referencia de cada seña nueva.
+Pendiente para siguientes versiones: registrar las versiones de los modelos y sus métricas en `version_modelo` y `metrica_clase` (hoy en `modelos\*.json`), las muestras en `muestra_dataset`, carga de videos y embeddings a la base de datos (RF-14) y adjuntar el video de referencia de cada seña nueva.

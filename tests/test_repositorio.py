@@ -48,3 +48,25 @@ def test_restaurar_version_anterior(repo):
     assert repo.versiones()["mlp"]["version"] == 3 and repo.versiones()["mlp"]["anterior"] == 2
     repo.restaurar_anterior("mlp", "admin")
     assert repo.versiones()["mlp"]["version"] == 2 and repo.versiones()["mlp"]["anterior"] == 3
+
+
+def test_bloqueo_tras_cinco_intentos_y_reactivar(repo):
+    u = repo.crear_usuario("Ana", "ana", "docente", "1")
+    for _ in range(4):
+        with pytest.raises(ValueError, match="incorrectos"):
+            repo.autenticar("ana", "mal", "docente")
+    with pytest.raises(ValueError, match="bloqueada"):
+        repo.autenticar("ana", "mal", "docente")
+    with pytest.raises(ValueError, match="bloqueada"):  # ni con la contraseña correcta
+        repo.autenticar("ana", "1", "docente")
+    assert repo.bitacora()[0]["accion"] == "bloquear"
+    repo.actualizar_usuario(u.id, activo=True)  # reactivar o desbloquear
+    assert repo.autenticar("ana", "1", "docente").intentos_fallidos == 0
+
+
+def test_abrir_repositorio_sin_servidor_usa_archivo(tmp_path):
+    from sibi.modelo.repositorio import abrir_repositorio
+
+    repo, aviso = abrir_repositorio("postgresql://nadie:x@127.0.0.1:1/ninguna", tmp_path / "datos", tmp_path / "m")
+    assert not repo.en_bd and "sistema.json" in aviso
+    assert repo.autenticar("admin", "admin123", "administrador")
