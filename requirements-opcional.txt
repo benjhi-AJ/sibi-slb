@@ -1,0 +1,4 @@
+# Búsqueda semántica (Pipeline B con Sentence-BERT). Descarga ~1 GB la primera vez.
+sentence-transformers>=3.0
+# Voz a texto sin internet
+vosk>=0.3.45

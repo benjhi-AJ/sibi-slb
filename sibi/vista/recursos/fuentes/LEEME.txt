@@ -1,0 +1,3 @@
+Fredoka y Nunito (Google Fonts, licencia SIL Open Font License 1.1, ver OFL-*.txt).
+Son instancias estáticas (pesos 400 a 800) generadas de las fuentes variables con fontTools,
+porque Qt 5 no elige pesos dentro de una fuente variable.

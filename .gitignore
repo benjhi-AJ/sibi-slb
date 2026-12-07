@@ -1,0 +1,44 @@
+# ---- Dataset crudo: NUNCA se sube (24 GB, fotos de estudiantes) ----
+*.jpg
+*.jpeg
+*.png
+!sibi/vista/icono.png
+*.bmp
+*.webp
+*.heic
+*.tif
+*.tiff
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*.3gp
+*.m4v
+*.wmv
+dataset/
+Dataset*/
+
+# ---- Datos generados (landmarks de personas: privados, RNF-08) ----
+datos/*
+!datos/README.md
+
+# ---- Modelos entrenados y descargados ----
+modelos/*
+!modelos/README.md
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# ---- Configuración local y editores ----
+config.json
+.env
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
