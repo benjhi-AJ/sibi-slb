@@ -143,6 +143,34 @@ def normalizar(valores: np.ndarray) -> np.ndarray:
     return relativo.reshape(forma)
 
 
+def normalizar_secuencia(valores: np.ndarray) -> np.ndarray:
+    """Normalización para la GRU (secuencias de forma (T, 63) o (N, T, 63)).
+
+    ``normalizar`` pone la muñeca en el origen de cada fotograma, así que se
+    pierde el recorrido de la mano en el espacio, que es justo lo que distingue
+    señas como Z o J. Aquí la forma de la mano se normaliza igual, pero el punto
+    0 (la muñeca, que de otro modo siempre vale 0) guarda la posición de la
+    muñeca respecto de su posición media en la secuencia, dividida por el tamaño
+    medio de la mano. Así el modelo ve la forma y la trayectoria con los mismos
+    63 valores por fotograma.
+    """
+    datos = np.asarray(valores, dtype=np.float32)
+    forma = datos.shape
+    secs = datos.reshape(-1, forma[-2], N_PUNTOS, 3)
+    salida = normalizar(secs.reshape(-1, N_VALORES)).reshape(secs.shape)
+    con_mano = np.any(secs, axis=(2, 3))  # (N, T)
+    tam = np.linalg.norm(secs - secs[:, :, :1, :], axis=3).max(axis=2)  # (N, T)
+    for i in range(len(secs)):
+        m = con_mano[i]
+        if not m.any():
+            continue
+        muneca = secs[i, m, 0, :2]
+        escala = max(float(tam[i, m].mean()), 1e-6)
+        salida[i, m, 0, :2] = (muneca - muneca.mean(axis=0)) / escala
+        salida[i, m, 0, 2] = 0.0
+    return salida.reshape(forma)
+
+
 def muestrear_indices(total: int, largo: int = LARGO_SECUENCIA) -> np.ndarray:
     """Índices de ``largo`` fotogramas repartidos de forma uniforme en ``total``."""
     if total <= 0:

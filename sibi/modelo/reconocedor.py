@@ -22,6 +22,11 @@ import numpy as np
 from .landmarks import LARGO_SECUENCIA, N_VALORES
 
 UMBRAL_MOVIMIENTO = 0.02  # desviación de la muñeca (coordenadas 0..1 de la imagen)
+# Una seña dinámica empieza con la mano quieta en su forma base (LL empieza como L, J
+# como I, CH como C...), y el MLP alcanza a escribir esa letra antes de que haya
+# movimiento. Si la GRU reconoce una seña poco después (sin que la mano se retire),
+# esa letra se reemplaza.
+VENTANA_REEMPLAZO = 45  # fotogramas (~1,5 s a 30 fps)
 
 
 @dataclass
@@ -29,6 +34,7 @@ class Prediccion:
     sena: str
     confianza: float
     modelo: str  # "MLP" o "GRU"
+    reemplaza: bool = False  # True: borrar la letra escrita justo antes (era el inicio de esta seña)
 
 
 class Reconocedor:
@@ -40,10 +46,12 @@ class Reconocedor:
         self._candidata: str | None = None
         self._repeticiones = 0
         self._ultima_aceptada: str | None = None
+        self._desde_mlp: int | None = None  # fotogramas desde la última letra del MLP (mano sin retirarse)
 
     def reiniciar(self) -> None:
         self._buffer.clear()
         self._candidata, self._repeticiones, self._ultima_aceptada = None, 0, None
+        self._desde_mlp = None
 
     def _en_movimiento(self) -> bool:
         muestras = [f for f in self._buffer if np.any(f)]
@@ -64,17 +72,29 @@ class Reconocedor:
             self._candidata, self._repeticiones = None, 0
             if not any(np.any(f) for f in list(self._buffer)[-5:]):
                 self._ultima_aceptada = None  # la mano se retiró: se puede repetir letra
+                self._desde_mlp = None
             return None, None
         self._buffer.append(np.asarray(valores, np.float32))
+        if self._desde_mlp is not None:
+            self._desde_mlp += 1
 
         usar_gru = self.gru is not None and (
             self.modo == "dinamico" or (self.modo == "auto" and self._en_movimiento())
         )
-        if usar_gru:
-            if len(self._buffer) < LARGO_SECUENCIA:
-                return None, None
+        actual = None
+        if usar_gru and len(self._buffer) == LARGO_SECUENCIA:
             sena, conf = self.gru.predecir(np.stack(self._buffer))
-            actual = Prediccion(sena, conf, "GRU")
+            # «_nada» (u otra clase auxiliar) o poca confianza: la mano se mueve pero no
+            # hace una seña dinámica conocida; en modo auto se consulta el MLP.
+            if not sena.startswith("_") and (conf >= self.umbral or self.modo == "dinamico"):
+                actual = Prediccion(sena, conf, "GRU")
+            elif self.modo == "dinamico":
+                self._candidata, self._repeticiones = None, 0
+                return None, None
+        elif usar_gru and self.modo == "dinamico":
+            return None, None
+        if actual is not None:
+            pass
         elif self.mlp is not None and self.modo != "dinamico":
             sena, conf = self.mlp.predecir(valores)
             actual = Prediccion(sena, conf, "MLP")
@@ -92,5 +112,10 @@ class Reconocedor:
             self._ultima_aceptada = actual.sena
             if actual.modelo == "GRU":
                 self._buffer.clear()  # evita reconocer dos veces el mismo movimiento
+                if self._desde_mlp is not None and self._desde_mlp <= VENTANA_REEMPLAZO:
+                    actual.reemplaza = True
+                self._desde_mlp = None
+            else:
+                self._desde_mlp = 0
             return actual, actual
         return actual, None

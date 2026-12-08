@@ -308,13 +308,16 @@ def main(argv: list[str] | None = None) -> int:
 
     inicio = time.time()
     revisar: list[str] = []
+    registro: list[dict] = []
     args_ini = (str(ruta_modelo), a.confianza, not a.sin_espejo)
     if a.procesos > 1 and len(tareas) > 1:
         with mp.Pool(a.procesos, initializer=_iniciar_proceso, initargs=args_ini) as pool:
             resultados = pool.imap_unordered(_procesar_grupo, tareas)
-            revisar += _avance(resultados, len(tareas), inicio)
+            revisar += _avance(resultados, len(tareas), inicio, registro)
     else:
-        revisar += _avance(map(_procesar_grupo, tareas), len(tareas), inicio)
+        revisar += _avance(map(_procesar_grupo, tareas), len(tareas), inicio, registro)
+    if registro:
+        ds.registrar_muestras(destino, sorted(registro, key=lambda r: r["ruta_npy"]))
 
     if revisar:
         with open(destino / "revisar_sin_mano.csv", "a", newline="", encoding="utf-8") as f:
@@ -329,10 +332,15 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _avance(resultados, total: int, inicio: float) -> list[str]:
+def _avance(resultados, total: int, inicio: float, registro: list[dict] | None = None) -> list[str]:
     revisar: list[str] = []
     for i, r in enumerate(resultados, start=1):
         revisar += r["sin_mano"]
+        if registro is not None and r["muestras"]:
+            carpeta = "estaticas" if r["tipo"] == "imagen" else "dinamicas"
+            registro.append({"origen": "dataset", "usuario": "", "tipo": carpeta, "glosa": r["sena"],
+                             "participante": r["persona"], "ruta_npy": f"{carpeta}/{r['sena']}/{r['persona']}.npy",
+                             "fila_inicio": 0, "fila_fin": r["muestras"]})
         transcurrido = time.time() - inicio
         restante = transcurrido / i * (total - i)
         print(f"[{i}/{total}] {r['tipo']:<6} {r['sena']:<4} {r['persona']}: {r['muestras']}/{r['archivos']} "

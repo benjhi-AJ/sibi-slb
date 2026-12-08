@@ -54,18 +54,15 @@ class PantallaAdmin(QWidget):
     nuevo_entrenador = pyqtSignal()
     editar_entrenador = pyqtSignal(int)
     alternar_entrenador = pyqtSignal(int)
+    cambiar_contrasena = pyqtSignal()
+    restablecer_contrasena = pyqtSignal(int)
     modificar_sena = pyqtSignal(dict)
     eliminar_sena = pyqtSignal(dict)
     alternar_sena = pyqtSignal(dict)
     restaurar_modelo = pyqtSignal(str)
-    agregar_video = pyqtSignal()
-    ver_video = pyqtSignal(str)
-    editar_video = pyqtSignal(str)
-    eliminar_video = pyqtSignal(str)
 
-    SECCIONES = [("Entrenadores", "usuarios"), ("Señas entrenadas", "mano"),
-                 ("Versiones de modelos", "capas"), ("Bitácora", "historial"), ("Videos de señas", "play")]
-    PAGINA_DE_SECCION = [0, 1, 2, 2, 3]
+    SECCIONES = [("Usuarios", "usuarios"), ("Señas entrenadas", "mano"),
+                 ("Versiones de modelos", "capas"), ("Bitácora", "historial")]
 
     def __init__(self) -> None:
         super().__init__()
@@ -98,9 +95,12 @@ class PantallaAdmin(QWidget):
         sc = QVBoxLayout(sesion)
         self.rol = texto("Administrador", ajustar=False)
         self.rol.setStyleSheet(f"color:{tema.AZUL_MARINO}; font-weight: 800;")
+        clave = boton("Cambiar mi contraseña", "chico", "candado", tema.TEXTO)
+        clave.clicked.connect(self.cambiar_contrasena.emit)
         salir = boton("Cerrar sesión", "chico", "salir", tema.TEXTO)
         salir.clicked.connect(self.cerrar_sesion.emit)
         sc.addWidget(self.rol)
+        sc.addWidget(clave)
         sc.addWidget(salir)
         lc.addWidget(sesion)
 
@@ -108,7 +108,6 @@ class PantallaAdmin(QWidget):
         self.paginas.addWidget(self._pagina_entrenadores())
         self.paginas.addWidget(self._pagina_senas())
         self.paginas.addWidget(self._pagina_versiones())
-        self.paginas.addWidget(self._pagina_videos())
         capa = QHBoxLayout(self)
         capa.setContentsMargins(0, 0, 0, 0)
         capa.setSpacing(0)
@@ -127,26 +126,27 @@ class PantallaAdmin(QWidget):
         w, c = self._contenedor()
         cab = QHBoxLayout()
         col = QVBoxLayout()
-        col.addWidget(texto("Gestión de entrenadores", "titulo"))
-        col.addWidget(texto("Docentes acreditados en LSB que pueden entrenar señas", "secundario"))
+        col.addWidget(texto("Gestión de usuarios", "titulo"))
+        col.addWidget(texto("Entrenadores acreditados en LSB y administradores del sistema", "secundario"))
         cab.addLayout(col, stretch=1)
-        nuevo = boton("+ Nuevo entrenador", "primario")
+        nuevo = boton("+ Nuevo usuario", "primario")
         nuevo.clicked.connect(self.nuevo_entrenador.emit)
         cab.addWidget(nuevo, alignment=Qt.AlignTop)
         c.addLayout(cab)
-        self.buscar = QLineEdit(placeholderText="Buscar por nombre o CI…")
+        self.buscar = QLineEdit(placeholderText="Buscar por nombre, CI o rol…")
         self.buscar.addAction(tema.icono("buscar", tema.TEXTO_3), QLineEdit.LeadingPosition)
         self.buscar.textChanged.connect(lambda _t: self._pintar_entrenadores())
         c.addWidget(self.buscar)
-        self.tabla_entrenadores = _tabla(["Nombre", "CI", "Certificación LSB", "Estado", "Acciones"])
-        self.tabla_entrenadores.horizontalHeader().setSectionResizeMode(4, QHeaderView.Fixed)
-        self.tabla_entrenadores.setColumnWidth(4, 230)
+        self.tabla_entrenadores = _tabla(["Nombre", "Rol", "CI", "Certificación LSB", "Estado", "Acciones"])
+        self.tabla_entrenadores.horizontalHeader().setSectionResizeMode(5, QHeaderView.Fixed)
+        self.tabla_entrenadores.setColumnWidth(5, 340)
         c.addWidget(self.tabla_entrenadores, stretch=1)
-        self.vacio_entrenadores = texto("No hay entrenadores que coincidan con la búsqueda.", "secundario")
+        self.vacio_entrenadores = texto("No hay usuarios que coincidan con la búsqueda.", "secundario")
         c.addWidget(self.vacio_entrenadores)
-        c.addWidget(texto("Al crear o editar un entrenador se registran: nombre, CI, correo institucional y certificado "
-                          "de LSB (documento adjunto y fecha de vigencia). «Desactivar» no borra al entrenador: solo le "
-                          "quita el acceso.", "terciario"))
+        c.addWidget(texto("Al crear o editar un usuario se elige su rol (Entrenador o Administrador) y se registran: "
+                          "nombre, CI, correo institucional y, para entrenadores, el certificado de LSB. «Desactivar» "
+                          "no borra al usuario: solo le quita el acceso. Siempre debe quedar al menos un administrador "
+                          "activo.", "terciario"))
         return w
 
     def poner_entrenadores(self, usuarios: list) -> None:
@@ -155,19 +155,29 @@ class PantallaAdmin(QWidget):
 
     def _pintar_entrenadores(self) -> None:
         q = self.buscar.text().strip().lower()
-        filas = [u for u in self._entrenadores if not q or q in u.nombres.lower() or q in u.ci.lower()]
+        def rol(u) -> str:
+            return "Administrador" if u.rol == "administrador" else "Entrenador"
+
+        filas = [u for u in self._entrenadores
+                 if not q or q in u.nombres.lower() or q in u.ci.lower() or q in rol(u).lower()]
+        # administradores primero, luego por nombre
+        filas.sort(key=lambda u: (u.rol != "administrador", u.nombres.lower()))
         t = self.tabla_entrenadores
         t.setRowCount(len(filas))
         for i, u in enumerate(filas):
             _celda(t, i, 0, u.nombres, True)
-            _celda(t, i, 1, u.ci)
-            _celda(t, i, 2, u.certificacion)
-            t.setCellWidget(i, 3, _widget_celda(Insignia("Activo" if u.activo else "Inactivo")))
+            _celda(t, i, 1, rol(u), u.rol == "administrador")
+            _celda(t, i, 2, u.ci)
+            _celda(t, i, 3, u.certificacion if u.rol != "administrador" or u.vence else "No aplica")
+            t.setCellWidget(i, 4, _widget_celda(Insignia("Activo" if u.activo else "Inactivo")))
             editar = boton("Editar", "chico")
             editar.clicked.connect(lambda _c, id_=u.id: self.editar_entrenador.emit(id_))
             alternar = boton("Desactivar" if u.activo else "Activar", "chico")
             alternar.clicked.connect(lambda _c, id_=u.id: self.alternar_entrenador.emit(id_))
-            t.setCellWidget(i, 4, _widget_celda(editar, alternar))
+            clave = boton("Contraseña", "chico")
+            clave.setToolTip("Restablecer la contraseña de este usuario")
+            clave.clicked.connect(lambda _c, id_=u.id: self.restablecer_contrasena.emit(id_))
+            t.setCellWidget(i, 5, _widget_celda(editar, alternar, clave))
         self.vacio_entrenadores.setVisible(not filas)
 
     # --- P09 ------------------------------------------------------------
@@ -267,55 +277,11 @@ class PantallaAdmin(QWidget):
             t.setItem(i, 1, item)
             _celda(t, i, 2, b["mensaje"])
 
-    # --- Videos de señas (Pipeline B, RF-14) ------------------------------
-    def _pagina_videos(self) -> QWidget:
-        w, c = self._contenedor()
-        cab = QHBoxLayout()
-        col = QVBoxLayout()
-        col.addWidget(texto("Videos de señas", "titulo"))
-        self.resumen_videos = texto("Videos que se muestran al usuario sordo cuando el oyente escribe o habla",
-                                    "secundario")
-        col.addWidget(self.resumen_videos)
-        cab.addLayout(col, stretch=1)
-        nuevo = boton("+ Agregar video", "primario")
-        nuevo.clicked.connect(self.agregar_video.emit)
-        cab.addWidget(nuevo, alignment=Qt.AlignTop)
-        c.addLayout(cab)
-        self.tabla_videos = _tabla(["Seña", "Sinónimos", "Tipo", "Acciones"])
-        self.tabla_videos.horizontalHeader().setSectionResizeMode(3, QHeaderView.Fixed)
-        self.tabla_videos.setColumnWidth(3, 300)
-        c.addWidget(self.tabla_videos, stretch=1)
-        for nota in ("Palabras: graba o elige un video por seña. Los sinónimos muestran el mismo video.",
-                     "Letras y números: se crean desde el dataset con crear_videos_letras.bat y sirven para "
-                     "deletrear las palabras que aún no tienen video."):
-            c.addWidget(texto(nota, "terciario"))
-        return w
-
-    def poner_videos(self, entradas: list) -> None:
-        palabras = [e for e in entradas if not e.es_letra]
-        letras = [e for e in entradas if e.es_letra]
-        self.resumen_videos.setText(f"{len(palabras)} palabras con video y {len(letras)} letras o números para deletrear")
-        t = self.tabla_videos
-        t.setRowCount(len(entradas))
-        for i, e in enumerate(entradas):
-            _celda(t, i, 0, e.glosa, True)
-            _celda(t, i, 1, ", ".join(s.lower() for s in e.sinonimos) or "—")
-            _celda(t, i, 2, "Letra / número" if e.es_letra else "Palabra")
-            ver = boton("Ver", "chico", "play", tema.TEXTO)
-            ver.clicked.connect(lambda _c, g=e.glosa: self.ver_video.emit(g))
-            botones = [ver]
-            if not e.es_letra:
-                editar, eliminar = boton("Sinónimos", "chico"), boton("Eliminar", "chico")
-                editar.clicked.connect(lambda _c, g=e.glosa: self.editar_video.emit(g))
-                eliminar.clicked.connect(lambda _c, g=e.glosa: self.eliminar_video.emit(g))
-                botones += [editar, eliminar]
-            t.setCellWidget(i, 3, _widget_celda(*botones))
-
     # --- navegación -----------------------------------------------------
     def ir(self, i: int) -> None:
         for j, b in enumerate(self.menu):
             b.setChecked(i == j)
-        self.paginas.setCurrentIndex(self.PAGINA_DE_SECCION[min(i, len(self.PAGINA_DE_SECCION) - 1)])
+        self.paginas.setCurrentIndex(min(i, 2))
 
     def permisos(self, rol: str) -> None:
         """El docente solo ve Señas entrenadas, Versiones y Bitácora; el administrador, todo."""

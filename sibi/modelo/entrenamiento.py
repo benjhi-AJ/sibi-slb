@@ -15,7 +15,7 @@ import numpy as np
 
 from . import clasificadores as cl
 from . import dataset as ds
-from .landmarks import normalizar
+from .landmarks import normalizar, normalizar_secuencia
 
 META_GLOBAL = {"estaticas": 0.85, "dinamicas": 0.80}  # RNF-02, RNF-03
 META_NUEVA = 0.85
@@ -76,7 +76,8 @@ def entrenar(tipo: str, landmarks: Path, modelos: Path, nueva_sena: str | None =
     xp, yp = partes["prueba"]
     if len(etiquetas) < 2 or len(xe) == 0 or len(xv) == 0:
         raise ValueError("Faltan datos: se necesitan al menos 2 señas y personas en entrenamiento y validación.")
-    xe, xv, xp = normalizar(xe), normalizar(xv), normalizar(xp)
+    norm = normalizar if tipo == "estaticas" else normalizar_secuencia
+    xe, xv, xp = norm(xe), norm(xv), norm(xp)
     xa = cl.aumentar(xe)
     ya = np.tile(ye, len(xa) // len(xe))
     modelo = cl.construir_mlp(len(etiquetas)) if tipo == "estaticas" else cl.construir_gru(len(etiquetas))

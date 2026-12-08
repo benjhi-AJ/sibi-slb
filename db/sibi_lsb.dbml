@@ -1,6 +1,6 @@
 Project sibi_lsb {
   database_type: 'PostgreSQL'
-  Note: 'SIBI-LSB · Modelo relacional (PostgreSQL 15 + pgvector). Figura 3.26 del proyecto de grado.'
+  Note: 'SIBI-LSB · Modelo relacional (PostgreSQL 16; pgvector opcional). Figura 3.26 del proyecto de grado.'
 }
 
 Table rol {
@@ -13,9 +13,11 @@ Table usuario {
   id_rol int [not null, ref: > rol.id_rol]
   nombres varchar(120) [not null]
   usuario varchar(40) [not null, unique]
-  correo_institucional varchar(120) [not null]
-  hash_contrasena char(60) [not null, note: 'bcrypt']
+  ci varchar(20) [not null, default: '', note: 'contraseña inicial del entrenador']
+  correo_institucional varchar(120) [not null, default: '']
+  hash_contrasena varchar(160) [not null, note: 'PBKDF2-SHA256: pbkdf2_sha256$iteraciones$sal$hash']
   respaldo_acreditacion varchar(255)
+  certificado_vence char(7) [note: 'vigencia del certificado LSB, AAAA-MM']
   activo boolean [not null, default: true, note: 'baja lógica']
   intentos_fallidos smallint [not null, default: 0]
   bloqueado_hasta timestamp
@@ -33,6 +35,7 @@ Table sena {
   glosa varchar(80) [not null, unique]
   tipo varchar(10) [not null, note: 'estatica o dinamica']
   estado varchar(20) [not null, default: 'borrador', note: 'borrador, capturando, validada, entrenando, activa, inactiva, en_modificacion, rechazada, archivada']
+  version smallint [not null, default: 1]
   intentos_entrenamiento smallint [not null, default: 0, note: 'máximo 3']
   motivo_eliminacion text
   fecha_archivado timestamp
@@ -43,35 +46,52 @@ Table video_sena {
   id_video serial [pk]
   id_sena int [not null, ref: > sena.id_sena]
   ruta_archivo varchar(255) [not null]
+  formato varchar(5) [not null, default: 'mp4', note: 'webp (estática, recortada a la mano) o mp4 (con movimiento)']
   duracion_ms int
+  archivo_origen varchar(255)
+  probabilidad_mlp real [note: 'criterio de mayor confiabilidad']
+  indexes {
+    (id_sena, ruta_archivo) [unique]
+  }
 }
 
 Table embedding_sena {
   id_embedding serial [pk]
   id_sena int [not null, unique, ref: - sena.id_sena]
-  embedding vector(768) [not null, note: 'pgvector; índice HNSW con vector_cosine_ops']
+  embedding vector(768) [not null, note: 'pgvector + HNSW; sin pgvector: real[768]']
   modelo_sbert varchar(80) [not null]
 }
 
 Table muestra_dataset {
   id_muestra serial [pk]
   id_sena int [not null, ref: > sena.id_sena]
+  id_usuario int [ref: > usuario.id_usuario, note: 'entrenador que capturó (null si viene del dataset)']
+  origen varchar(10) [not null, default: 'app', note: 'dataset o app']
   ruta_npy varchar(255) [not null]
-  particion varchar(12) [not null, note: 'entrenamiento o validacion']
-  participante_anonimo int [not null]
+  fila_inicio int [not null]
+  fila_fin int [not null]
+  particion varchar(13) [not null, note: 'entrenamiento, validacion o prueba (por persona)']
+  participante_anonimo varchar(10) [not null, note: 'P01... o C01...']
   version_captura smallint [not null, default: 1]
   fecha_captura timestamp [not null]
+  indexes {
+    (ruta_npy, fila_inicio) [unique]
+  }
 }
 
 Table version_modelo {
   id_version serial [pk]
   id_usuario_aprobador int [not null, ref: > usuario.id_usuario]
   tipo_modelo varchar(3) [not null, note: 'MLP o GRU']
+  numero smallint [not null]
   ruta_keras varchar(255) [not null]
   exactitud_global real [not null]
   exactitud_clases_previas real
   activa boolean [not null, default: false]
   fecha timestamp [not null, default: `now()`]
+  indexes {
+    (tipo_modelo, numero) [unique]
+  }
 }
 
 Table metrica_clase {
@@ -81,13 +101,17 @@ Table metrica_clase {
   precision real
   exhaustividad real
   f1 real
+  soporte int
+  indexes {
+    (id_version, id_sena) [unique]
+  }
 }
 
 Table bitacora_entrenamiento {
   id_evento serial [pk]
-  id_usuario int [not null, ref: > usuario.id_usuario]
+  id_usuario int [ref: > usuario.id_usuario]
   id_sena int [ref: > sena.id_sena]
-  accion varchar(20) [not null, note: 'crear, capturar, aprobar, restaurar, desactivar, eliminar']
+  accion varchar(20) [not null, note: 'crear, capturar, aprobar, restaurar, desactivar, eliminar, sesion, otro']
   detalle text [note: 'motivo o error']
   fecha_hora timestamp [not null, default: `now()`]
 }
@@ -95,7 +119,7 @@ Table bitacora_entrenamiento {
 Table historial_traduccion {
   id_registro serial [pk]
   id_sena int [ref: > sena.id_sena]
-  direccion char(1) [not null, note: 'A o B']
+  direccion char(1) [not null, note: 'A (LSB a texto) o B (texto a LSB)']
   entrada text [not null]
   salida text [not null]
   similitud_o_confianza real

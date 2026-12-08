@@ -6,7 +6,7 @@ Proyecto de Grado, Ingeniería de Sistemas.
 Aplicación de escritorio para Windows que traduce en las dos direcciones:
 
 - **LSB → texto y voz**: cámara web USB → OpenCV → MediaPipe (21 puntos de la mano) → MLP (alfabeto y números, señas estáticas) o GRU (señas con movimiento) → texto en pantalla y voz (pyttsx3).
-- **Texto o voz → LSB**: teclado o micrófono → búsqueda de la seña (Sentence-BERT + PostgreSQL/pgvector, o por glosa) → video de la seña en una **segunda pantalla** frente al usuario sordo.
+- **Texto o voz → LSB**: teclado o micrófono → búsqueda de la seña (por glosa o por significado con Sentence-BERT + PostgreSQL) → imagen o video de la seña en una **segunda pantalla** frente al usuario sordo.
 
 > **¿No conoce GitHub?** Siga [INICIO_RAPIDO.md](INICIO_RAPIDO.md): descargar el ZIP, instalar con doble clic y usar el programa.
 
@@ -21,8 +21,9 @@ sibi/
     reconocedor.py    de fotogramas a letras estables (RF-05)
     traductor_texto.py  texto → videos LSB, deletreo con letras (RF-09 a RF-12)
     voz.py            texto a voz y voz a texto (RF-06, RF-07)
-    bd.py             PostgreSQL + pgvector, historial (RF-10, RF-13)
-    repositorio.py    usuarios, estado de señas, versiones y bitácora
+    bd.py             consultas de traducción e historial en PostgreSQL (RF-10, RF-13)
+    repositorio.py    usuarios, estado de señas, versiones y bitácora (PostgreSQL + copia local)
+    repositorio_bd.py escritura en PostgreSQL de cada cambio del repositorio
     entrenamiento.py  reentrenar, validar umbrales y activar el modelo (RF-21)
     dataset.py        lectura del dataset y partición por personas
   vista/         capa Vista (PyQt5)
@@ -36,8 +37,14 @@ sibi/
 scripts/
   extraer_landmarks.py   dataset crudo (fotos y videos) → landmarks livianos
   entrenar.py            entrena MLP o GRU y mide la exactitud
-  crear_bd.py            crea las tablas en PostgreSQL
+  segmentar_dinamicas.py videos con la seña repetida → una secuencia por repetición (GRU provisional)
+  activar_gru_provisional.py  activa esa GRU marcada como provisional y la registra en PostgreSQL
+  generar_videos_letras.py    material de texto → seña: la mejor foto (recortada a la mano) o el mejor tramo de video por seña
+  configurar_bd.py       crea la base sibi_lsb, el usuario sibi_app y las tablas (lo usa configurar_bd.bat)
+  cargar_datos_bd.py     sube a PostgreSQL usuarios, señas, muestras, material y versiones de modelo
+  crear_accesos_directos.py  accesos directos «SIBI-SLB» en el Escritorio y el menú Inicio
 db/esquema.sql           modelo relacional de la tesis (sibi_lsb.dbml)
+*.bat                    instalar, abrir_app, configurar_bd, inventario y extraer (doble clic)
 tests/                   pruebas automáticas (pytest)
 ```
 
@@ -135,64 +142,72 @@ python scripts\entrenar.py --tipo dinamicas    # GRU: letras con movimiento (vid
 
 Muestra precisión, exhaustividad y F1 por seña, guarda `modelos\mlp.keras` (o `gru.keras`) y la matriz de confusión en `modelos\mlp_confusion.csv`, y compara la exactitud con la meta: **85 %** estáticas (RNF-02) y **80 %** dinámicas (RNF-03).
 
-## 4. Ejecutar la aplicación
+### 3.1 Señas con movimiento: GRU provisional (mientras haya una sola persona)
+
+Hoy las señas con movimiento (J, Z, CH, LL, Ñ, 10) tienen **un video de 10 s por seña, de una sola persona**, que repite la seña varias veces. Con eso se entrena una GRU **provisional de demostración**:
 
 ```powershell
-python -m sibi
+python scripts\segmentar_dinamicas.py --origen "E:\fotos LSB"   # corta cada video en repeticiones
+python scripts\entrenar.py --tipo dinamicas --no-activar          # entrena la candidata
+python scripts\activar_gru_provisional.py                         # la activa y la registra como PROVISIONAL
 ```
+
+- `segmentar_dinamicas.py` detecta cada repetición por la energía del movimiento y guarda ventanas de 30 fotogramas seguidos (lo que ve la cámara en vivo) en `dinamicas\<SEÑA>\V01-ent.npy`, `V01-val.npy` y `V01-pru.npy`. Las repeticiones se reparten en bloques: ~40 % entrenamiento, ~20 % validación, ~20 % prueba y el resto entrenamiento. En `datos\repeticiones\` deja un clip corto de cada repetición para revisar el corte, y en `datos\landmarks\repeticiones.csv` el detalle.
+- También crea la clase auxiliar `_nada` (la mano se mueve sin hacer una seña dinámica, generada con los landmarks de las letras estáticas). Con ella el sistema no escribe una J o una Z cada vez que la mano se mueve: si la GRU dice `_nada`, decide el MLP. `_nada` no aparece como seña en la app ni en la base de datos.
+- La GRU recibe la **trayectoria** de la muñeca además de la forma de la mano (`landmarks.normalizar_secuencia`); sin eso no se distingue una Z de un índice que solo se desplaza.
+- **La exactitud de esta versión no vale para RNF-03**: prueba y entrenamiento son de la misma persona. En `modelos\gru.json` y en `version_modelo.observacion` queda marcada como provisional.
+
+**Para reemplazarla por la definitiva:** en la app, **Entrenar → Señas con movimiento**, capture cada seña con **al menos 5 personas** (6 secuencias por persona; cada captura son 30 fotogramas, 1 s). Cuando haya 5 o más personas, borre los archivos `V01-*.npy` y reentrene con `python scripts\entrenar.py --tipo dinamicas`, que separa **por personas** como en las estáticas.
+
+## 4. Ejecutar la aplicación
+
+Doble clic en el icono **SIBI-SLB** del Escritorio o del menú Inicio (abre la app sin consola). Los accesos directos los crea `instalar.bat`, o a mano:
+
+```powershell
+.venv\Scripts\python scripts\crear_accesos_directos.py
+```
+
+También se puede abrir con `abrir_app.bat` o `python -m sibi` (con consola, útil para ver errores). Sin consola, los mensajes quedan en `%APPDATA%\SIBI-SLB\sibi.log`.
 
 La interfaz sigue el Figma del proyecto (colores, tipografía Fredoka y Nunito, iconos y logo):
 
 | Pantalla | Qué hace |
 | --- | --- |
 | P01 Inicio | Tarjetas TRADUCIR y ENTRENAR; botones «Cámara y pantallas» y «Administración». |
-| P02 Traducir · De seña a texto o voz | Cámara USB con los 21 puntos, seña reconocida con su modelo y confianza, frase, ESCUCHAR. |
+| P02 Traducir · De seña a texto o voz | Selector **Estáticas / Con movimiento / Ambas** (se recuerda en `config.json`), cámara USB con los 21 puntos, seña reconocida con su modelo y confianza, frase, ESCUCHAR. Con la cámara activa, la Pantalla 2 muestra la cámara, la seña que se ve y la frase en letras grandes. |
 | P03 Traducir · De texto o voz a seña | Texto o GRABAR VOZ → videos en cola (chips), en esta ventana y en la Pantalla 2. |
 | P04 Entrenar · Tipo de seña | Señas estáticas (MLP) o con movimiento (GRU); «Gestionar señas entrenadas». |
 | P05 Entrenar · Captura de muestras | Glosa, CAPTURAR MUESTRA (10 fotogramas) o GRABAR SECUENCIA (cuenta 3-2-1 y 30 fotogramas), «+ Otra persona». ENTRENAR MODELO se habilita con 5 personas (200 muestras o 30 secuencias). |
 | P06 / P07 Resultado | Exactitud global, caída de las clases previas (máx. 3 pp) y nueva seña. Si cumple: ACTIVAR o CONSERVAR VERSIÓN ANTERIOR. Si no: «se confunde con», CAPTURAR MÁS o DESCARTAR (3 intentos y queda «Rechazada»). |
-| P08 Gestión de entrenadores | Buscar, nuevo, editar, desactivar o activar (solo administrador). |
+| P08 Gestión de usuarios | Entrenadores y administradores (rol elegible): buscar, nuevo, editar, desactivar o activar, restablecer contraseña. Siempre queda al menos un administrador activo. «Cambiar mi contraseña» en el menú lateral. |
 | P09 Señas entrenadas | Muestras y personas por seña; modificar, desactivar, eliminar con motivo. |
 | P10 Versiones y bitácora | Versión activa y anterior de MLP y GRU, «Restaurar», bitácora. |
 | V01 / V02 Acceso | Docente para Entrenar; administrador para Administración. |
-| V03 / V04 | Nuevo entrenador (con certificado adjunto) y Eliminar seña. |
+| V03 / V04 | Nuevo usuario (rol, certificado adjunto para entrenadores) y Eliminar seña. |
+| Pantalla 2 (usuario sordo) | Videos e imágenes de las señas (texto → seña) o la cámara y la frase (seña → texto). Tras 5 s sin traducir, salvapantallas con el logo; se quita al llegar una traducción o aparecer la mano. |
 | Cámara y pantallas | Elegir la cámara USB, ver los monitores, «Identificar pantallas» y dónde mostrar las señas. |
 
-**Primer ingreso:** usuario `admin`, contraseña `admin123`. Cree a los docentes en Administración → Entrenadores; la contraseña inicial de cada uno es su CI. Usuarios, estados de señas y bitácora se guardan en `datos\sistema.json` (local, no se sube a GitHub).
+**Primer ingreso:** usuario `admin`, contraseña `admin123` (la app pide cambiarla). Cree a entrenadores y administradores en Administración → Usuarios; la contraseña inicial de cada uno es su CI. Usuarios, estados de señas, versiones y bitácora se guardan en **PostgreSQL**; `datos\sistema.json` es una copia local, y los cambios hechos sin conexión se guardan en la base cuando vuelve.
 
 - **Segunda pantalla:** conecte el monitor del usuario sordo (HDMI o DisplayPort), pulse **Windows + P** y elija **Extender**. La pantalla del usuario sordo se abre sola a pantalla completa en ese monitor. Si solo hay un monitor (o Windows está en Duplicar), aparece un aviso y las señas se muestran en la ventana principal. Si el monitor se conecta o desconecta mientras se usa, el sistema se adapta sin reiniciar.
 - La cámara y la pantalla elegidas se guardan en `%APPDATA%\SIBI-SLB\config.json`.
 - Las muestras capturadas desde la app se guardan en `datos\landmarks` con códigos C01, C02… y entran al entrenamiento junto con las del dataset.
 
-**Texto → LSB (Pipeline B):** los videos viven en `datos\videos_lsb\` (no se suben a GitHub).
+**Material de señas (texto → LSB):** está en `datos\videos_lsb\`, una imagen o video por glosa (`A.webp`, `J.mp4`…). Lo genera `scripts\generar_videos_letras.py` a partir del dataset: para cada seña estática elige la foto con mayor confianza del MLP y la recorta a la mano (WebP 480×480); para las señas con movimiento, el tramo de 2,5 s con más movimiento, recortado a la mano (MP4). Se registra en la tabla `video_sena`. Para agregar una seña con video propio, copie `GLOSA.mp4` en esa carpeta. Si una palabra no tiene material, se deletrea con las letras.
 
-1. **Letras y números para deletrear:** doble clic en `crear_videos_letras.bat` y arrastre la carpeta del dataset. Por cada letra elige, entre todos los estudiantes, la foto que el modelo reconoce con más seguridad (confianza de MediaPipe × probabilidad del MLP), recorta solo la mano (no sale la cara) y la guarda como imagen WebP de 480×480, de 20 a 40 KB (una seña estática no necesita video; la app la muestra 1,2 s). Las señas con video suelto en su carpeta (J, Z, CH, LL, Ñ, 10) usan ese video, recortado a la mano y a los 2,5 s de más movimiento (MP4). La foto elegida para cada letra queda anotada en `datos\videos_lsb\elegidas.csv`. Con `--estudiante 3` se limita a un solo estudiante y con `--excluir Alm3,Alm7` deja fuera a esos estudiantes.
-2. **Palabras:** en Administración → **Videos de señas** → «+ Agregar video», escriba la glosa (GRACIAS) y sus sinónimos (muchas gracias, te agradezco), y elija un archivo o **grábelo con la cámara** (cuenta 3‑2‑1). También puede copiar a mano `HOLA.mp4` en esa carpeta.
-3. **Cómo traduce:** busca primero las glosas y sinónimos más largos («por favor» es una sola seña), con plural y femenino («casas» → CASA); lo que no encuentra lo busca por significado con Sentence-BERT (PostgreSQL + pgvector si está configurado; si no, búsqueda local con `pip install -r requirements-opcional.txt`), y si tampoco, lo deletrea.
+## 5. Base de datos (PostgreSQL 18, puerto 5433)
 
-## 5. Base de datos PostgreSQL
+En esta computadora la base es **PostgreSQL 18** (servicio `postgresql-x64-18`) en el **puerto 5433**, base `sibi_lsb`, usuario de la app `sibi_app` (con permisos solo sobre esa base). No usa pgvector: los embeddings se guardan como `real[768]`.
 
-Sin base de datos la app funciona igual con `datos\sistema.json` (RNF-04). Para usar PostgreSQL:
+1. Instale PostgreSQL (15 o superior) con su instalador de Windows y anote la contraseña de `postgres`.
+2. Doble clic en **`configurar_bd.bat`**: detecta el puerto (5432, 5433 o 5434), pide la contraseña de `postgres` (no se guarda), crea la base, el usuario `sibi_app` con una clave aleatoria, las tablas, y sube los datos actuales. La conexión queda en `%APPDATA%\SIBI-SLB\config.json`. Con `--recrear` borra la base y la vuelve a crear.
+3. Copia de seguridad (Símbolo del sistema, en `C:\SIBI`):
 
-1. Instale PostgreSQL 15 o superior (anote la contraseña del usuario `postgres`). pgvector es opcional: si no está, la búsqueda por significado se hace en Python.
-2. Doble clic en **`configurar_postgres.bat`**. Pide la contraseña **sin mostrarla** y la guarda en el archivo estándar de PostgreSQL (`%APPDATA%\postgresql\pgpass.conf`), nunca en el código. Luego crea la base `sibi_lsb`, sus tablas y pasa ahí los usuarios, estados de señas, bitácora, landmarks y videos. Se puede ejecutar varias veces sin duplicar.
-3. Abra la app: si la base responde, la usa; si no, vuelve a `sistema.json` con un aviso.
+   ```
+   "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" -p 5433 -U postgres -F c -f sibi_lsb.backup sibi_lsb
+   ```
 
-Qué se guarda en cada tabla:
-
-| Tabla | Contenido |
-| --- | --- |
-| `usuario`, `rol` | administradores y entrenadores (contraseña PBKDF2-SHA256, CI, certificado) |
-| `sena`, `categoria` | cada seña con su tipo, estado, versión y motivo de eliminación |
-| `muestra_dataset` | un registro por archivo de landmarks: seña, **código anónimo** (P01, C01…), partición y cantidad de muestras. Las coordenadas siguen en los `.npy` (no se guardan fotos) |
-| `video_sena` | la imagen o video de cada seña para texto → LSB (ruta relativa a `datos\`) |
-| `embedding_sena` | embeddings Sentence-BERT (768) de las palabras con video (`configurar_postgres.bat --embeddings`) |
-| `bitacora_entrenamiento` | quién hizo qué y cuándo |
-| `historial_traduccion` | cada traducción en ambas direcciones con su confianza y tiempo |
-
-Los ajustes respecto al diagrama ER de la tesis están explicados al inicio de `db\ajustes_app.sql`.
-
-Para probar con una base de pruebas: `set SIBI_BD_PRUEBA=postgresql://postgres:CLAVE@localhost:5432/sibi_prueba` y `python -m pytest`.
+Más detalles en [db/LEEME_BD.md](db/LEEME_BD.md). Búsqueda semántica con Sentence-BERT (descarga ~1 GB la primera vez): `pip install -r requirements-opcional.txt`.
 
 ## 6. Pruebas
 
@@ -205,7 +220,7 @@ python -m pytest
 
 `.gitignore` excluye fotos, videos, la carpeta `datos\` y los modelos. Nunca agregue al repositorio el dataset ni `personas_mapeo.csv`.
 
-## Requisitos cubiertos en esta versión base
+## Requisitos cubiertos en esta versión
 
 | Requisito | Dónde |
 | --- | --- |
@@ -219,4 +234,8 @@ python -m pytest
 | RF-30 a RF-33, RNF-17, RNF-18 Segunda pantalla | `vista/` |
 | RNF-04 Sin internet | MediaPipe y modelos locales; Vosk opcional para voz |
 
-Pendiente para siguientes versiones: guardar usuarios, señas y bitácora en PostgreSQL (hoy en `datos\sistema.json`), carga de videos y embeddings a la base de datos (RF-14) y adjuntar el video de referencia de cada seña nueva.
+**Pendiente:**
+
+- **Señas con movimiento:** la GRU actual es **provisional** (videos de una sola persona; 77,1 % con repeticiones no vistas, Ñ débil). Para la definitiva hacen falta al menos 5 personas por seña (sección 3.1).
+- **Exactitud estática:** el MLP está en 80,6 % con personas no vistas; la meta de RNF-02 es 85 %.
+- **Vocabulario de palabras:** hoy el material de texto → seña son letras y números; faltan videos de palabras (HOLA, GRACIAS…) y sus embeddings en `embedding_sena` para la búsqueda por significado (RF-10, RF-14).

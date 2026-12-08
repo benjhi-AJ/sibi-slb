@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
-    QButtonGroup, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
+    QVBoxLayout, QWidget,
 )
 
 from . import tema
@@ -87,13 +88,91 @@ class DialogoAcceso(VentanaFlotante):
         self.error.show()
 
 
-class DialogoEntrenador(VentanaFlotante):
-    """V03 Nuevo entrenador (y Editar)."""
+class DialogoContrasena(VentanaFlotante):
+    """Cambiar la propia contraseña (pide la actual) o, si ``para`` es un nombre, restablecer la de otro usuario.
 
-    def __init__(self, parent=None, datos: dict | None = None) -> None:
+    ``validar_actual(clave) -> bool`` comprueba la contraseña actual (solo al cambiar la propia).
+    """
+
+    MINIMO = 6
+
+    def __init__(self, parent=None, validar_actual=None, para: str | None = None) -> None:
+        super().__init__(parent, 480)
+        self.validar_actual = validar_actual
+        self.cabecera.insertWidget(0, texto(f"Restablecer contraseña" if para else "Cambiar mi contraseña", "subtitulo"))
+        if para:
+            self.capa.addWidget(texto(f"Nueva contraseña para {para}. Entrégasela en persona; podrá cambiarla "
+                                      "después desde «Cambiar mi contraseña».", "secundario"))
+        self.actual = QLineEdit(echoMode=QLineEdit.Password)
+        self.nueva = QLineEdit(echoMode=QLineEdit.Password, placeholderText=f"Mínimo {self.MINIMO} caracteres")
+        self.repetir = QLineEdit(echoMode=QLineEdit.Password)
+        if not para:
+            self.capa.addLayout(_campo("Contraseña actual", self.actual))
+        self.capa.addLayout(_campo("Nueva contraseña", self.nueva))
+        self.capa.addLayout(_campo("Repite la nueva contraseña", self.repetir))
+        self.error = texto("", "error")
+        self.error.hide()
+        self.capa.addWidget(self.error)
+        botones = QHBoxLayout()
+        cancelar, guardar = boton("Cancelar", "fantasma"), boton("Guardar", "primario")
+        guardar.setDefault(True)
+        cancelar.clicked.connect(self.reject)
+        guardar.clicked.connect(self._guardar)
+        self.repetir.returnPressed.connect(self._guardar)
+        botones.addWidget(cancelar)
+        botones.addWidget(guardar)
+        self.capa.addLayout(botones)
+        (self.nueva if para else self.actual).setFocus()
+        self._para = para
+
+    def _guardar(self) -> None:
+        for w in (self.actual, self.nueva, self.repetir):
+            _marcar(w, False)
+        nueva = self.nueva.text()
+        if not self._para and not (self.validar_actual and self.validar_actual(self.actual.text())):
+            return self._fallo(self.actual, "La contraseña actual no es correcta.")
+        if len(nueva) < self.MINIMO:
+            return self._fallo(self.nueva, f"La nueva contraseña debe tener al menos {self.MINIMO} caracteres.")
+        if nueva != self.repetir.text():
+            return self._fallo(self.repetir, "Las dos contraseñas nuevas no coinciden.")
+        if not self._para and nueva == self.actual.text():
+            return self._fallo(self.nueva, "La nueva contraseña debe ser distinta de la actual.")
+        self.accept()
+
+    def _fallo(self, campo: QLineEdit, mensaje: str) -> None:
+        _marcar(campo, True)
+        self.error.setText(mensaje)
+        self.error.show()
+        campo.setFocus()
+
+    def contrasena(self) -> str:
+        return self.nueva.text()
+
+
+class DialogoEntrenador(VentanaFlotante):
+    """V03 Nuevo usuario (y Editar): entrenador (rol docente) o administrador."""
+
+    def __init__(self, parent=None, datos: dict | None = None, rol_bloqueado: bool = False) -> None:
         super().__init__(parent, 560)
         datos = datos or {}
-        self.cabecera.insertWidget(0, texto("Editar entrenador" if datos else "Nuevo entrenador", "subtitulo"))
+        self.cabecera.insertWidget(0, texto("Editar usuario" if datos else "Nuevo usuario", "subtitulo"))
+        # Rol: se guarda en usuario.id_rol (tabla rol: administrador o docente)
+        self.op_docente = boton("Entrenador", "opcion")
+        self.op_admin = boton("Administrador", "opcion")
+        grupo_rol = QButtonGroup(self)
+        fila_rol = QHBoxLayout()
+        for b in (self.op_docente, self.op_admin):
+            b.setCheckable(True)
+            grupo_rol.addButton(b)
+            fila_rol.addWidget(b)
+        (self.op_admin if datos.get("rol") == "administrador" else self.op_docente).setChecked(True)
+        for b in (self.op_docente, self.op_admin):
+            b.setEnabled(not rol_bloqueado)
+        self.capa.addWidget(texto("ROL", "etiqueta"))
+        self.capa.addLayout(fila_rol)
+        if rol_bloqueado:
+            self.capa.addWidget(texto("No puedes cambiar tu propio rol ni dejar el sistema sin administradores.",
+                                      "terciario"))
         self.nombre = QLineEdit(datos.get("nombres", ""), placeholderText="Nombre y apellidos")
         self.ci = QLineEdit(datos.get("ci", ""), placeholderText="Número de CI")
         vence = datos.get("vence", "")
@@ -116,7 +195,8 @@ class DialogoEntrenador(VentanaFlotante):
         self._mostrar_certificado()
         self.capa.addLayout(_campo("Certificado de LSB", self.adjuntar))
         if not datos:
-            self.capa.addWidget(texto("La contraseña inicial del entrenador es su número de CI.", "terciario"))
+            self.capa.addWidget(texto("La contraseña inicial es su número de CI. El certificado de LSB "
+                                      "solo aplica a entrenadores.", "terciario"))
         self.error = texto("", "error")
         self.error.hide()
         self.capa.addWidget(self.error)
@@ -126,7 +206,7 @@ class DialogoEntrenador(VentanaFlotante):
         guardar.clicked.connect(self._guardar)
         botones.addWidget(cancelar)
         botones.addWidget(guardar)
-        self.pie.addLayout(botones)
+        self.capa.addLayout(botones)
 
     def _mostrar_certificado(self) -> None:
         from pathlib import Path
@@ -154,7 +234,8 @@ class DialogoEntrenador(VentanaFlotante):
         mm_aaaa = self.vence.text().replace("_", "")
         vence = f"{mm_aaaa[3:7]}-{mm_aaaa[:2]}" if len(mm_aaaa) == 7 else ""
         return {"nombres": self.nombre.text().strip(), "ci": self.ci.text().strip(), "vence": vence,
-                "correo": self.correo.text().strip(), "certificado": self.certificado}
+                "correo": self.correo.text().strip(), "certificado": self.certificado,
+                "rol": "administrador" if self.op_admin.isChecked() else "docente"}
 
 
 class DialogoEliminarSena(VentanaFlotante):
@@ -188,7 +269,7 @@ class DialogoEliminarSena(VentanaFlotante):
         eliminar.clicked.connect(self._eliminar)
         botones.addWidget(cancelar)
         botones.addWidget(eliminar)
-        self.pie.addLayout(botones)
+        self.capa.addLayout(botones)
 
     def _eliminar(self) -> None:
         if not self.motivo.text().strip():
@@ -211,7 +292,7 @@ class DialogoConfirmar(VentanaFlotante):
         ok.clicked.connect(self.accept)
         botones.addWidget(cancelar)
         botones.addWidget(ok)
-        self.pie.addLayout(botones)
+        self.capa.addLayout(botones)
 
 
 class DialogoModificarSena(VentanaFlotante):
@@ -253,24 +334,42 @@ class DialogoCamaraPantallas(VentanaFlotante):
     def __init__(self, parent=None) -> None:
         super().__init__(parent, 600)
         self.cabecera.insertWidget(0, texto("Cámara y pantallas", "subtitulo"))
-        self.capa.addWidget(texto("CÁMARA WEB (USB)", "etiqueta"))
+        # Todo el contenido va en un área con desplazamiento y GUARDAR queda fijo abajo: en
+        # pantallas de 768 px de alto la ventana no cabía y el botón quedaba fuera de alcance.
+        cuerpo = QWidget()
+        cuerpo.setObjectName("cuerpoDialogo")
+        cuerpo.setStyleSheet("#cuerpoDialogo { background: transparent; }")
+        c = QVBoxLayout(cuerpo)
+        c.setContentsMargins(0, 0, 10, 0)
+        c.setSpacing(14)
+        self.scroll = QScrollArea()
+        self.scroll.setWidget(cuerpo)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setStyleSheet("QScrollArea { background: transparent; }")
+        self.scroll.viewport().setAutoFillBackground(False)
+        self.capa.addWidget(self.scroll)
+
+        c.addWidget(texto("CÁMARA WEB (USB)", "etiqueta"))
         self.caja_camaras = QVBoxLayout()
+        self.caja_camaras.setSpacing(8)
         self.grupo_camaras = QButtonGroup(self)
-        self.capa.addLayout(self.caja_camaras)
+        c.addLayout(self.caja_camaras)
         buscar = boton("Buscar cámaras de nuevo", "chico", "buscar", tema.TEXTO)
         buscar.clicked.connect(self.buscar_camaras.emit)
-        self.capa.addWidget(buscar, alignment=Qt.AlignLeft)
-        self.capa.addWidget(texto("Se listan las cámaras que Windows reconoce. Si se desconecta la cámara elegida, "
-                                  "la traducción se pausa y se avisa al operador.", "terciario"))
+        c.addWidget(buscar, alignment=Qt.AlignLeft)
+        c.addWidget(texto("Se listan las cámaras que Windows reconoce. Si se desconecta la cámara elegida, "
+                          "la traducción se pausa y se avisa al operador.", "terciario"))
         self.titulo_pantallas = texto("PANTALLAS DETECTADAS", "etiqueta")
-        self.capa.addWidget(self.titulo_pantallas)
+        c.addWidget(self.titulo_pantallas)
         fila = QHBoxLayout()
         self.monitor1 = self._monitor("1", "Principal · operador")
         self.monitor2 = self._monitor("2", "Extendida · usuario sordo")
         fila.addWidget(self.monitor1)
         fila.addWidget(self.monitor2)
-        self.capa.addLayout(fila)
-        self.capa.addWidget(texto("MOSTRAR LAS SEÑAS EN", "etiqueta"))
+        c.addLayout(fila)
+        c.addWidget(texto("MOSTRAR LAS SEÑAS EN", "etiqueta"))
         self.op_p2 = boton("Pantalla 2 · completa", "opcion")
         self.op_principal = boton("Ventana principal", "opcion")
         grupo = QButtonGroup(self)
@@ -279,11 +378,11 @@ class DialogoCamaraPantallas(VentanaFlotante):
             b.setCheckable(True)
             grupo.addButton(b)
             fila2.addWidget(b)
-        self.capa.addLayout(fila2)
+        c.addLayout(fila2)
         self.aviso = texto("Solo se detectó un monitor. Las señas se mostrarán en el panel derecho de la ventana "
                            "principal. Para usar la segunda pantalla, conéctela y elija «Extender» en Windows "
                            "(tecla Windows + P); luego pulse «Detectar de nuevo».", "aviso")
-        self.capa.addWidget(self.aviso)
+        c.addWidget(self.aviso)
         fila3 = QHBoxLayout()
         detectar = boton("Detectar de nuevo", "chico", "pantalla", tema.TEXTO)
         detectar.clicked.connect(self.detectar_pantallas.emit)
@@ -292,19 +391,43 @@ class DialogoCamaraPantallas(VentanaFlotante):
         fila3.addWidget(detectar)
         fila3.addWidget(identificar)
         fila3.addStretch()
-        self.capa.addLayout(fila3)
+        c.addLayout(fila3)
+        c.addStretch()
         guardar = boton("GUARDAR", "primario")
         guardar.clicked.connect(self.accept)
-        self.pie.addWidget(guardar)  # siempre visible, aunque haya muchas cámaras
+        guardar.setDefault(True)  # Enter también guarda
+        self.capa.addWidget(guardar)
         self._pantallas = []
 
     def _monitor(self, numero: str, detalle: str) -> QLabel:
-        lbl = QLabel(f"<div style='font-size:28px;font-weight:700'>{numero}</div><div>{detalle}</div>")
+        lbl = QLabel(f"<div style='font-size:24px;font-weight:700'>{numero}</div><div>{detalle}</div>")
         lbl.setAlignment(Qt.AlignCenter)
-        lbl.setMinimumHeight(96)
+        lbl.setMinimumHeight(72)
         return lbl
 
+    def showEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
+        super().showEvent(evento)
+        QTimer.singleShot(0, self._ajustar_a_pantalla)
+
+    def _ajustar_a_pantalla(self) -> None:
+        """Limita el alto al de la pantalla (lo demás se desplaza) y centra la ventana."""
+        pantalla = (self.windowHandle().screen() if self.windowHandle() else None) or QApplication.primaryScreen()
+        zona = pantalla.availableGeometry()
+        contenido = self.scroll.widget().sizeHint().height()
+        self.scroll.setFixedHeight(contenido)
+        # Se mide la tarjeta: Qt recorta la ventana al tamaño de la pantalla y su alto engaña.
+        m = self.layout().contentsMargins()
+        sobra = self.tarjeta.sizeHint().height() + m.top() + m.bottom() - zona.height()
+        if sobra > 0:
+            self.scroll.setFixedHeight(max(120, contenido - sobra))
+            self.adjustSize()
+        x = zona.x() + max(0, (zona.width() - self.width()) // 2)
+        y = zona.y() + max(0, (zona.height() - self.height()) // 2)
+        self.move(x, y)
+
     def poner_camaras(self, camaras, actual: int) -> None:
+        if self.isVisible():  # al volver a buscar cámaras cambia el alto
+            QTimer.singleShot(0, self._ajustar_a_pantalla)
         while self.caja_camaras.count():
             w = self.caja_camaras.takeAt(0).widget()
             if w:
@@ -354,153 +477,3 @@ class DialogoCamaraPantallas(VentanaFlotante):
             etiqueta.show()
             QTimer.singleShot(2000, etiqueta.close)
             setattr(self, f"_id{i}", etiqueta)
-
-
-class DialogoVideoSena(VentanaFlotante):
-    """Agregar o editar el video de una seña (RF-14): palabra, sinónimos y archivo."""
-
-    grabar = pyqtSignal()
-
-    def __init__(self, parent=None, glosa: str = "", sinonimos: str = "", ruta: str = "", editar: bool = False) -> None:
-        super().__init__(parent, 560)
-        self.cabecera.insertWidget(0, texto("Editar video de seña" if editar else "Nuevo video de seña", "subtitulo"))
-        self.glosa = QLineEdit(glosa, placeholderText="Ej.: GRACIAS o POR FAVOR")
-        self.glosa.setReadOnly(editar)
-        self.sinonimos = QLineEdit(sinonimos, placeholderText="Ej.: muchas gracias, te agradezco")
-        self.capa.addLayout(_campo("Palabra o frase (glosa)", self.glosa))
-        self.capa.addLayout(_campo("Sinónimos (separados por coma, opcional)", self.sinonimos))
-        self.ruta = ruta
-        if not editar:
-            self.archivo = QPushButton()
-            self.archivo.setIcon(tema.icono("clip", tema.AZUL_MARINO))
-            self.archivo.setCursor(Qt.PointingHandCursor)
-            self.archivo.setStyleSheet(f"border: 2px dashed {tema.AZUL}; border-radius: 10px; color: {tema.AZUL_MARINO}; "
-                                       f"background: {tema.FONDO_SUTIL}; padding: 12px; font-weight: 700;")
-            self.archivo.clicked.connect(self._elegir)
-            fila = QHBoxLayout()
-            fila.addWidget(self.archivo, stretch=1)
-            camara = boton("Grabar", "secundario", "camara")
-            camara.clicked.connect(self.grabar.emit)
-            fila.addWidget(camara)
-            titulo = texto("Video de la seña", ajustar=False)
-            titulo.setStyleSheet("font-weight: 800; font-size: 13px;")
-            self.capa.addWidget(titulo)
-            self.capa.addLayout(fila)
-            self._mostrar_archivo()
-        self.capa.addWidget(texto("Los sinónimos permiten que «muchas gracias» o «te agradezco» muestren el mismo video. "
-                                  "Las palabras sin video se deletrean con el alfabeto manual.", "terciario"))
-        self.error = texto("", "error")
-        self.error.hide()
-        self.capa.addWidget(self.error)
-        botones = QHBoxLayout()
-        cancelar, guardar = boton("Cancelar", "fantasma"), boton("Guardar", "primario")
-        cancelar.clicked.connect(self.reject)
-        guardar.clicked.connect(self._guardar)
-        botones.addWidget(cancelar)
-        botones.addWidget(guardar)
-        self.pie.addLayout(botones)
-
-    def poner_ruta(self, ruta: str) -> None:
-        self.ruta = ruta
-        self._mostrar_archivo(grabado=True)
-
-    def _mostrar_archivo(self, grabado: bool = False) -> None:
-        from pathlib import Path
-
-        if self.ruta:
-            self.archivo.setText("✓ Video grabado con la cámara" if grabado else f"✓ {Path(self.ruta).name}")
-        else:
-            self.archivo.setText("Elegir archivo…")
-
-    def _elegir(self) -> None:
-        ruta, _ = QFileDialog.getOpenFileName(self, "Video de la seña", "", "Videos (*.mp4 *.avi *.mov *.mkv *.webm)")
-        if ruta:
-            self.ruta = ruta
-            self._mostrar_archivo()
-
-    def _guardar(self) -> None:
-        falta = not self.glosa.text().strip()
-        _marcar(self.glosa, falta)
-        if falta:
-            self.error.setText("Escriba la palabra o frase de la seña.")
-        elif not self.ruta:
-            self.error.setText("Elija un archivo de video o grábelo con la cámara.")
-        else:
-            self.accept()
-            return
-        self.error.show()
-
-
-class DialogoGrabarVideo(VentanaFlotante):
-    """Graba con la cámara USB el video de una seña: cuenta 3-2-1 y graba unos segundos."""
-
-    pedir_grabacion = pyqtSignal(float)
-
-    def __init__(self, parent=None, glosa: str = "") -> None:
-        super().__init__(parent, 640)
-        from PyQt5.QtWidgets import QComboBox, QProgressBar
-
-        from .componentes import VistaVideo
-
-        self.cabecera.insertWidget(0, texto(f"Grabar seña {glosa}".strip(), "subtitulo"))
-        self.video = VistaVideo("Abriendo la cámara…", tema.FONDO_CAMARA, 12)
-        self.video.setMinimumSize(560, 315)
-        self.capa.addWidget(self.video)
-        self.estado = texto("Colóquese frente a la cámara con el cuerpo y las manos visibles. Pulse GRABAR: "
-                            "habrá una cuenta 3, 2, 1 y luego se graba.", "secundario")
-        self.capa.addWidget(self.estado)
-        self.barra = QProgressBar()
-        self.barra.setTextVisible(False)
-        self.barra.setFixedHeight(8)
-        self.barra.hide()
-        self.capa.addWidget(self.barra)
-        fila = QHBoxLayout()
-        fila.addWidget(texto("Duración:", ajustar=False))
-        self.duracion = QComboBox()
-        for s in (2, 3, 4, 5, 6):
-            self.duracion.addItem(f"{s} segundos", s)
-        self.duracion.setCurrentIndex(1)
-        fila.addWidget(self.duracion)
-        fila.addStretch()
-        self.capa.addLayout(fila)
-        botones = QHBoxLayout()
-        self.cancelar = boton("Cancelar", "fantasma")
-        self.btn_grabar = boton("GRABAR", "acento", "camara")
-        self.usar = boton("Usar este video", "primario")
-        self.usar.hide()
-        self.cancelar.clicked.connect(self.reject)
-        self.btn_grabar.clicked.connect(self._grabar)
-        self.usar.clicked.connect(self.accept)
-        for b in (self.cancelar, self.btn_grabar, self.usar):
-            botones.addWidget(b)
-        self.pie.addLayout(botones)
-        self.ruta = ""
-
-    def _grabar(self) -> None:
-        self.btn_grabar.setEnabled(False)
-        self.usar.hide()
-        self.ruta = ""
-        self.pedir_grabacion.emit(float(self.duracion.currentData()))
-
-    def cuenta(self, n: int) -> None:
-        if n > 0:
-            self.estado.setText(f"Prepárese… {n}")
-        else:
-            self.estado.setText("● Grabando: haga la seña ahora")
-            self.barra.setValue(0)
-            self.barra.show()
-
-    def progreso(self, p: float) -> None:
-        self.barra.setValue(int(p * 100))
-
-    def grabado(self, ruta: str) -> None:
-        self.ruta = ruta
-        self.barra.hide()
-        self.estado.setText("Listo. Si salió bien pulse «Usar este video»; si no, vuelva a grabar.")
-        self.btn_grabar.setText("Repetir")
-        self.btn_grabar.setEnabled(True)
-        self.usar.show()
-
-    def fallo(self, mensaje: str) -> None:
-        self.estado.setText(mensaje)
-        self.btn_grabar.setEnabled(True)

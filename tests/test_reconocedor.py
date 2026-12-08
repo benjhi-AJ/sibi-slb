@@ -45,3 +45,26 @@ def test_modo_auto_usa_gru_si_hay_movimiento():
         actual, _ = r.procesar(fotograma(0.2 + 0.02 * i))
         ultima = actual
     assert ultima.modelo == "GRU" and ultima.sena == "J"
+
+
+def test_gru_dice_nada_entonces_usa_mlp():
+    # la mano se mueve, pero la GRU dice «_nada» (movimiento sin seña dinámica): manda el MLP
+    r = Reconocedor(mlp=Falso("A"), gru=Falso("_nada"), estables=1, modo="auto")
+    for i in range(30):
+        actual, aceptada = r.procesar(fotograma(0.2 + 0.02 * i))
+    assert actual.modelo == "MLP" and actual.sena == "A"
+
+
+def test_sena_dinamica_reemplaza_la_letra_base_recien_escrita():
+    # mano quieta en «L» (el MLP escribe L) y enseguida se mueve: la GRU reconoce LL y reemplaza la L
+    r = Reconocedor(mlp=Falso("L"), gru=Falso("LL"), estables=3, modo="auto")
+    salidas = [r.procesar(fotograma(0.5))[1] for _ in range(10)]
+    assert [s.sena for s in salidas if s] == ["L"]
+    salidas = [r.procesar(fotograma(0.5 + 0.03 * i))[1] for i in range(30)]
+    ll = [s for s in salidas if s]
+    assert ll and ll[0].sena == "LL" and ll[0].reemplaza
+
+
+def test_gru_nada_nunca_se_escribe():
+    r = Reconocedor(gru=Falso("_nada"), estables=1, modo="dinamico")
+    assert all(r.procesar(fotograma(0.2 + 0.02 * i))[1] is None for i in range(40))

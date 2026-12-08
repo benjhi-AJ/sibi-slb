@@ -28,6 +28,7 @@ class Configuracion:
     carpeta_videos: str = str(RAIZ_REPO / "datos" / "videos_lsb")
     umbral_confianza: float = 0.80
     fotogramas_estables: int = 8
+    modo_senas: str = "estatico"  # qué señas reconocer: "estatico" (MLP), "dinamico" (GRU) o "auto" (ambas)
     bd_dsn: str = field(default_factory=lambda: os.environ.get(
         "SIBI_BD", "postgresql://postgres:postgres@localhost:5432/sibi_lsb"))
 

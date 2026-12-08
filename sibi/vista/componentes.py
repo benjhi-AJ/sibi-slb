@@ -1,10 +1,10 @@
 """Componentes reutilizables de la interfaz (Figma: «Componentes»)."""
 from __future__ import annotations
 
-from PyQt5.QtCore import QEvent, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QImage, QPixmap
 from PyQt5.QtWidgets import (
-    QApplication, QDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy,
+    QDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy,
     QVBoxLayout, QWidget,
 )
 
@@ -138,21 +138,12 @@ class Chip(QLabel):
 
 
 class VentanaFlotante(QDialog):
-    """Ventana flotante del Figma (V01 a V04): tarjeta blanca con sombra y botón de cerrar.
-
-    El contenido (``capa``) va dentro de una zona con barra de desplazamiento y los
-    botones finales van en ``pie``, que siempre queda visible: así, en pantallas
-    bajas (por ejemplo 1366×768) o con muchas cámaras, el botón de confirmar no se
-    sale de la pantalla. La ventana se puede arrastrar desde cualquier parte vacía.
-    """
-
-    MARGEN = 30
+    """Ventana flotante del Figma (V01 a V04): tarjeta blanca con sombra y botón de cerrar."""
 
     def __init__(self, parent=None, ancho: int = 480) -> None:
         super().__init__(parent, Qt.Dialog | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setModal(True)
-        self._arrastre = None
         self.tarjeta = Tarjeta(relleno=36, espacio=14)
         self.tarjeta.setFixedWidth(ancho)
         sombra = QGraphicsDropShadowEffect(blurRadius=40, xOffset=0, yOffset=12)
@@ -169,87 +160,14 @@ class VentanaFlotante(QDialog):
         self.cabecera.addStretch()
         self.cabecera.addWidget(cerrar, alignment=Qt.AlignTop)
         self.tarjeta.capa.addLayout(self.cabecera)
-
-        self._cuerpo = QWidget()
-        self._cuerpo.setObjectName("cuerpoFlotante")
-        self._cuerpo.setStyleSheet("#cuerpoFlotante { background: transparent; }")
-        self._capa = QVBoxLayout(self._cuerpo)
-        self._capa.setContentsMargins(0, 0, 6, 0)
-        self._capa.setSpacing(14)
-        self._desplazar = QScrollArea()
-        self._desplazar.setWidgetResizable(True)
-        self._desplazar.setFrameShape(QFrame.NoFrame)
-        self._desplazar.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self._desplazar.setStyleSheet("QScrollArea { background: transparent; }")
-        self._desplazar.viewport().setAutoFillBackground(False)
-        self._desplazar.setWidget(self._cuerpo)
-        self.tarjeta.capa.addWidget(self._desplazar)
-        self.pie = QVBoxLayout()
-        self.pie.setSpacing(10)
-        self.tarjeta.capa.addLayout(self.pie)
-
         exterior = QVBoxLayout(self)
         exterior.setSizeConstraint(QLayout.SetFixedSize)  # la ventana crece con su contenido
-        exterior.setContentsMargins(self.MARGEN, self.MARGEN, self.MARGEN, self.MARGEN)
+        exterior.setContentsMargins(30, 30, 30, 30)
         exterior.addWidget(self.tarjeta)
-        self._cuerpo.installEventFilter(self)
 
     @property
     def capa(self) -> QVBoxLayout:
-        return self._capa
-
-    # --- alto según la pantalla -------------------------------------------------
-    def _pantalla(self):
-        ref = self.parentWidget() or self
-        return ref.screen() if hasattr(ref, "screen") else QApplication.primaryScreen()
-
-    def ajustar_alto(self) -> None:
-        pantalla = self._pantalla() or QApplication.primaryScreen()
-        disponible = pantalla.availableGeometry().height() if pantalla else 700
-        m = self.tarjeta.capa.contentsMargins()
-        otros = (self.cabecera.sizeHint().height() + self.pie.sizeHint().height()
-                 + m.top() + m.bottom() + 2 * self.tarjeta.capa.spacing() + 2 * self.MARGEN)
-        # el contenido nunca más ancho que la tarjeta (si no, se corta a la derecha)
-        self._cuerpo.setFixedWidth(self._desplazar.viewport().width() or
-                                   self.tarjeta.width() - m.left() - m.right())
-        contenido = self._cuerpo.heightForWidth(self._cuerpo.width()) if self._cuerpo.hasHeightForWidth() \
-            else self._cuerpo.sizeHint().height()
-        self._desplazar.setFixedHeight(max(120, min(contenido, disponible - otros - 16)))
-
-    def centrar(self) -> None:
-        pantalla = self._pantalla() or QApplication.primaryScreen()
-        if not pantalla:
-            return
-        area = pantalla.availableGeometry()
-        self.adjustSize()
-        x = area.x() + (area.width() - self.width()) // 2
-        y = area.y() + max(0, (area.height() - self.height()) // 2)
-        self.move(x, y)
-
-    def eventFilter(self, objeto, evento) -> bool:
-        if objeto is self._cuerpo and evento.type() == QEvent.LayoutRequest:
-            QTimer.singleShot(0, self.ajustar_alto)
-        return super().eventFilter(objeto, evento)
-
-    def showEvent(self, evento) -> None:
-        self.ajustar_alto()
-        super().showEvent(evento)
-        QTimer.singleShot(0, self.centrar)
-
-    # --- arrastrar la ventana (no tiene barra de título) ------------------------
-    def mousePressEvent(self, evento) -> None:
-        if evento.button() == Qt.LeftButton:
-            self._arrastre = evento.globalPos() - self.frameGeometry().topLeft()
-        super().mousePressEvent(evento)
-
-    def mouseMoveEvent(self, evento) -> None:
-        if self._arrastre is not None and evento.buttons() & Qt.LeftButton:
-            self.move(evento.globalPos() - self._arrastre)
-        super().mouseMoveEvent(evento)
-
-    def mouseReleaseEvent(self, evento) -> None:
-        self._arrastre = None
-        super().mouseReleaseEvent(evento)
+        return self.tarjeta.capa
 
 
 class Toast(QLabel):

@@ -11,7 +11,9 @@ from pathlib import Path
 
 import numpy as np
 
-from .landmarks import LARGO_SECUENCIA, N_VALORES, normalizar
+from .landmarks import LARGO_SECUENCIA, N_VALORES, normalizar, normalizar_secuencia
+
+PREFIJO_NADA = "_"  # clases auxiliares (p. ej. «_nada»: mano moviéndose sin hacer una seña dinámica)
 
 
 def construir_mlp(n_clases: int):
@@ -62,25 +64,22 @@ class Clasificador:
     """Carga un modelo entrenado y predice la seña con su confianza."""
 
     def __init__(self, ruta_modelo: Path) -> None:
+        import tensorflow as tf
         from tensorflow import keras
 
         ruta_modelo = Path(ruta_modelo)
         self.modelo = keras.models.load_model(ruta_modelo)
+        # En modo «eager» la GRU recorre los 30 pasos en Python (~0,7 s por predicción);
+        # compilada como grafo tarda unos milisegundos y se puede usar en vivo a 30 fps.
+        self._inferir = tf.function(lambda x: self.modelo(x, training=False), reduce_retracing=True)
         self.etiquetas: list[str] = json.loads(ruta_modelo.with_suffix(".json").read_text(encoding="utf-8"))["etiquetas"]
 
     def predecir(self, valores_crudos: np.ndarray) -> tuple[str, float]:
-        x = normalizar(valores_crudos)[None, ...]
-        prob = self.modelo(x, training=False).numpy()[0]
+        crudos = np.asarray(valores_crudos, np.float32)
+        x = (normalizar_secuencia(crudos) if crudos.ndim == 2 else normalizar(crudos))[None, ...]
+        prob = self._inferir(x.astype(np.float32)).numpy()[0]
         i = int(np.argmax(prob))
         return self.etiquetas[i], float(prob[i])
-
-    def probabilidad(self, lote_crudo: np.ndarray, etiqueta: str) -> np.ndarray:
-        """Probabilidad de ``etiqueta`` para cada muestra del lote (N, 63). Ceros si no la conoce."""
-        lote_crudo = np.asarray(lote_crudo, dtype=np.float32)
-        if etiqueta not in self.etiquetas or not len(lote_crudo):
-            return np.zeros(len(lote_crudo), np.float32)
-        x = np.stack([normalizar(v) for v in lote_crudo])
-        return self.modelo(x, training=False).numpy()[:, self.etiquetas.index(etiqueta)]
 
 
 def guardar_etiquetas(ruta_modelo: Path, etiquetas: list[str], metricas: dict) -> None:

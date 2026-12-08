@@ -34,24 +34,21 @@ PATRON_SENA = re.compile(r"^([A-Za-zÑñ]{1,2}|[Cc][Hh]|[Ll][Ll]|[Rr][Rr]|\d{1,2
 MINIMO_PERSONAS = 5
 
 
-def _quitar_duplicado(nombre: str) -> str:
-    """Convierte carpetas como "Aa", "CHch", "LLll" o "Ññ" (mayúscula + minúscula)
-    en la seña sola ("A", "CH", "LL", "Ñ"). "LL", "RR" o "10" no se tocan."""
+def _sin_duplicar(nombre: str) -> str:
+    """«Aa» -> «A», «CHch» -> «CH», «LLll» -> «LL», «Ññ» -> «Ñ» (mayúscula + minúscula)."""
     n = nombre.strip()
-    if len(n) % 2 == 0 and len(n) >= 2:
-        mitad = len(n) // 2
-        a, b = n[:mitad], n[mitad:]
-        if a != b and a.upper() == b.upper() and a == a.upper() and b == b.lower():
-            return a
+    mitad = len(n) // 2
+    if len(n) in (2, 4) and n[:mitad].isupper() and n[mitad:] == n[:mitad].lower():
+        return n[:mitad]
     return n
 
 
 def es_nombre_sena(nombre: str) -> bool:
-    return bool(PATRON_SENA.match(_quitar_duplicado(nombre)))
+    return bool(PATRON_SENA.match(_sin_duplicar(nombre)))
 
 
 def normalizar_sena(nombre: str) -> str:
-    return _quitar_duplicado(nombre).upper()
+    return _sin_duplicar(nombre).upper()
 
 
 @dataclass
@@ -174,6 +171,44 @@ def inventariar(raiz: Path, estructura: str = "auto", patron_persona: str | None
     return inv
 
 
+COLUMNAS_REGISTRO = ["id_muestra", "fecha_captura", "origen", "usuario", "tipo", "glosa", "participante",
+                     "ruta_npy", "fila_inicio", "fila_fin", "cantidad"]
+
+
+def registrar_muestras(raiz_landmarks: Path, filas: list[dict]) -> list[dict]:
+    """Agrega filas a ``muestras.csv``: el identificador de cada lote de landmarks guardado.
+
+    Solo se guardan landmarks (nunca fotos ni video). Cada fila dice qué filas del
+    ``.npy`` corresponden a esa captura, quién la hizo y cuándo; sus columnas siguen
+    la tabla ``muestra_dataset`` del esquema de PostgreSQL para migrarla después.
+    """
+    import csv
+    from datetime import datetime
+
+    ruta = Path(raiz_landmarks) / "muestras.csv"
+    nuevo = not ruta.exists()
+    siguiente = 1
+    if not nuevo:
+        with open(ruta, encoding="utf-8") as f:
+            ids = [int(r["id_muestra"]) for r in csv.DictReader(f) if r.get("id_muestra", "").isdigit()]
+        siguiente = max(ids + [0]) + 1
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    escritas = []
+    with open(ruta, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=COLUMNAS_REGISTRO)
+        if nuevo:
+            w.writeheader()
+        for fila in filas:
+            fila = {"fecha_captura": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), **fila}
+            fila["id_muestra"] = siguiente
+            fila["cantidad"] = int(fila["fila_fin"]) - int(fila["fila_inicio"])
+            limpia = {k: fila.get(k, "") for k in COLUMNAS_REGISTRO}
+            w.writerow(limpia)
+            escritas.append(limpia)
+            siguiente += 1
+    return escritas
+
+
 def anonimizar(personas: list[str]) -> dict[str, str]:
     """Asigna códigos P01, P02, ... en orden alfabético (RNF-08)."""
     return {p: f"P{i:02d}" for i, p in enumerate(sorted(set(personas)), start=1)}
@@ -237,6 +272,14 @@ def particion_de(persona: str, particion: dict[str, list[str]], indice_local: in
     for nombre, lista in particion.items():
         if persona in lista:
             return nombre
+    # Datos de UNA sola persona repartidos por repetición (videos de señas dinámicas,
+    # scripts/segmentar_dinamicas.py): V01.npy, V01-val.npy y V01-pru.npy.
+    if persona.endswith("-val"):
+        return "validacion"
+    if persona.endswith("-pru"):
+        return "prueba"
+    if persona.endswith("-ent"):
+        return "entrenamiento"
     return {3: "validacion", 4: "prueba"}.get(indice_local % 5, "entrenamiento")
 
 

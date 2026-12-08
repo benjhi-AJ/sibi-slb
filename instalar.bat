@@ -24,6 +24,8 @@ if errorlevel 1 (
   echo Hubo un error al instalar. Revise la seccion "Errores comunes" de INICIO_RAPIDO.md
   pause & exit /b 1
 )
+echo Creando los accesos directos SIBI-SLB (Escritorio y menu Inicio)...
+.venv\Scripts\python scripts\crear_accesos_directos.py
 echo.
-echo Listo. Ahora puede usar inventario.bat, extraer.bat o abrir_app.bat
+echo Listo. Abra la app con el icono SIBI-SLB del Escritorio o del menu Inicio.
 pause

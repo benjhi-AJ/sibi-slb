@@ -17,7 +17,7 @@ import numpy as np
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
 from sibi.config import RAIZ_REPO, Configuracion
-from sibi.controlador.hilos import HiloCamara, HiloGrabacion, HiloReproductor, HiloTarea
+from sibi.controlador.hilos import HiloCamara, HiloReproductor, HiloTarea
 from sibi.modelo import bd, camara, entrenamiento
 from sibi.modelo.landmarks import LARGO_SECUENCIA, N_VALORES
 from sibi.modelo.reconocedor import Reconocedor
@@ -27,7 +27,7 @@ from sibi.modelo.voz import Sintetizador, escuchar
 from sibi.vista import tema
 from sibi.vista.dialogos import (
     DialogoAcceso, DialogoCamaraPantallas, DialogoConfirmar, DialogoEliminarSena, DialogoEntrenador,
-    DialogoGrabarVideo, DialogoModificarSena, DialogoVideoSena,
+    DialogoContrasena, DialogoModificarSena,
 )
 from sibi.vista.pantalla_entrenar import MINIMO_PERSONAS, MUESTRAS_POR_PERSONA
 from sibi.vista.pantallas import GestorPantallas
@@ -51,24 +51,10 @@ def _cargar_clasificador(ruta: Path):
     return Clasificador(ruta)
 
 
-def abrir_repositorio(config: Configuracion) -> tuple[Repositorio, str]:
-    """PostgreSQL si está configurado y tiene las tablas; si no, datos/sistema.json (RNF-04)."""
-    if config.bd_dsn:
-        try:
-            from sibi.modelo.repositorio_pg import RepositorioPG
-
-            if bd.esquema_existe(config.bd_dsn):
-                return RepositorioPG(config.bd_dsn), "PostgreSQL"
-        except Exception as e:
-            print(f"Aviso: no se pudo usar PostgreSQL ({e}).")
-    print("Aviso: se usan los datos locales (datos\\sistema.json). Para usar PostgreSQL ejecute configurar_postgres.bat.")
-    return Repositorio(), "local"
-
-
 class Controlador:
     def __init__(self, config: Configuracion | None = None, repo: Repositorio | None = None) -> None:
         self.config = config or Configuracion.cargar()
-        self.repo, self.almacen = (repo, "local") if repo else abrir_repositorio(self.config)
+        self.repo = repo or Repositorio(dsn=self.config.bd_dsn)
         self.landmarks = self.repo.landmarks
         self.modelos = self.repo.modelos
         self.vista = VentanaPrincipal()
@@ -85,10 +71,12 @@ class Controlador:
         self._cuenta = QTimer(interval=1000, timeout=self._paso_cuenta)
         self._cuenta_n = 0
 
-        self.reconocedor = Reconocedor(umbral=self.config.umbral_confianza, estables=self.config.fotogramas_estables)
+        modo = self.config.modo_senas if self.config.modo_senas in ("estatico", "dinamico", "auto") else "estatico"
+        self.reconocedor = Reconocedor(umbral=self.config.umbral_confianza, estables=self.config.fotogramas_estables,
+                                       modo=modo)
+        self.vista.traducir.poner_tipo_senas(modo)
         self.recargar_modelos()
-        self.traductor = TraductorTexto(Path(self.config.carpeta_videos),
-                                        self.config.bd_dsn if self.almacen == "PostgreSQL" else None)
+        self.traductor = TraductorTexto(Path(self.config.carpeta_videos), self.config.bd_dsn)
         self._conectar()
 
     # ================================================================ arranque
@@ -103,6 +91,8 @@ class Controlador:
         t.volver.connect(lambda: self.ir("inicio"))
         t.cambiar_direccion.connect(lambda _i: self.detener_camara())
         t.alternar_camara.connect(lambda: self.alternar_camara(self.reconocedor))
+        t.tipo_senas.connect(self.cambiar_tipo_senas)
+        t.frase_cambiada.connect(self.interpretacion.poner_frase)
         t.escuchar_texto.connect(lambda txt: self.voz.decir(txt or "Primero haz una seña"))
         t.traducir_texto.connect(self.traducir)
         t.grabar_voz.connect(self.grabar_voz)
@@ -130,22 +120,24 @@ class Controlador:
         a.nuevo_entrenador.connect(lambda: self.editar_entrenador(None))
         a.editar_entrenador.connect(self.editar_entrenador)
         a.alternar_entrenador.connect(self.alternar_entrenador)
+        a.cambiar_contrasena.connect(self.cambiar_mi_contrasena)
+        a.restablecer_contrasena.connect(self.restablecer_contrasena)
         a.alternar_sena.connect(self.alternar_sena)
         a.eliminar_sena.connect(self.eliminar_sena)
         a.modificar_sena.connect(self.modificar_sena)
         a.restaurar_modelo.connect(self.restaurar_modelo)
-        a.agregar_video.connect(self.agregar_video)
-        a.ver_video.connect(self.ver_video)
-        a.editar_video.connect(self.editar_video)
-        a.eliminar_video.connect(self.eliminar_video)
         self.pantallas.cambio.connect(lambda _p: self.actualizar_pantallas())
 
     def mostrar(self) -> None:
         self.vista.show()
-        self.vista.traducir.poner_vocabulario(self.traductor.vocabulario(), self.traductor.letras_disponibles())
+        self.vista.traducir.poner_vocabulario(self.traductor.vocabulario())
         self.actualizar_pantallas()
         if self.reconocedor.mlp is None and self.reconocedor.gru is None:
             self.vista.mensaje("Aún no hay modelos entrenados: ejecute scripts\\entrenar.py o entrene desde «Entrenar».")
+        elif self.repo.dsn and not self.repo.en_linea:
+            self.vista.mensaje("Sin conexión a la base de datos: se trabaja con la copia local y los cambios se "
+                               "guardarán en PostgreSQL cuando vuelva la conexión.")
+            print(f"Aviso: base de datos no disponible ({self.repo.aviso_bd}).")
 
     def recargar_modelos(self) -> None:
         self.reconocedor.mlp = _cargar_clasificador(self.modelos / "mlp.keras")
@@ -169,6 +161,8 @@ class Controlador:
             self.usuario = d.usuario
             self.vista.sesion(self.usuario)
             self.repo.registrar(self.usuario.usuario, "Inició sesión")
+            if self.repo.contrasena_inicial(self.usuario.id):
+                self.vista.mensaje("Aún usas la contraseña inicial. Cámbiala en Administración → «Cambiar mi contraseña».")
             return True
         return False
 
@@ -213,6 +207,15 @@ class Controlador:
         h.sena_aceptada.connect(self._sena_reconocida)
         h.landmarks.connect(self._recoger_muestra)
         h.desconectada.connect(self._camara_perdida)
+        if reconocedor is not None:  # De seña a texto: también en la Pantalla 2 (usuario sordo)
+            p2 = self.interpretacion
+            if self.reproductor is not None:
+                self.reproductor.detener()
+            p2.empezar_sena_a_texto(self.vista.traducir.texto_frase())
+            h.fotograma.connect(p2.poner_camara)
+            h.prediccion.connect(p2.poner_reconocimiento)
+            h.landmarks.connect(lambda valores: p2.mano_presente() if valores is not None else None)
+            self._sena_a_texto_p2 = True
         self.hilo_camara = h
         h.start()
         self.vista.traducir.camara_activa(True)
@@ -223,6 +226,9 @@ class Controlador:
         if self.hilo_camara is not None:
             self.hilo_camara.detener()
             self.hilo_camara = None
+        if getattr(self, "_sena_a_texto_p2", False):
+            self._sena_a_texto_p2 = False
+            self.interpretacion.terminar_sena_a_texto()
         self._cuenta.stop()
         self._captura["recoger"] = None
         for panel in (self.vista.traducir.camara, self.vista.captura.camara):
@@ -239,7 +245,21 @@ class Controlador:
         self.abrir_config()
 
     # ================================================================ Pipeline A (P02)
-    def _sena_reconocida(self, sena: str, confianza: float) -> None:
+    def cambiar_tipo_senas(self, modo: str) -> None:
+        """Estáticas (solo MLP), Con movimiento (solo GRU) o Ambas; se recuerda en config.json."""
+        falta = (modo != "estatico" and self.reconocedor.gru is None) or (modo != "dinamico" and self.reconocedor.mlp is None)
+        self.reconocedor.modo = modo
+        self.reconocedor.reiniciar()
+        self.vista.traducir.poner_tipo_senas(modo)
+        self.vista.traducir.mostrar_prediccion("", 0, "")
+        self.config.modo_senas = modo
+        self.config.guardar()
+        if falta:
+            self.vista.mensaje("Falta el modelo entrenado para ese tipo de señas: entrénelo desde «Entrenar».")
+
+    def _sena_reconocida(self, sena: str, confianza: float, reemplaza: bool = False) -> None:
+        if reemplaza:  # la letra anterior era el inicio de esta seña con movimiento (L → LL)
+            self.vista.traducir.quitar_ultima_sena()
         self.vista.traducir.agregar_sena(sena)
         self._historial("A", "landmarks", sena, confianza, 0)
 
@@ -282,11 +302,11 @@ class Controlador:
     def _segmento(self, i: int) -> None:
         s = self._segmentos[i]
         if s.similitud is None:
-            detalle = f"«{s.texto or s.glosa}» no tiene seña propia: se deletrea con el alfabeto manual ({s.glosa})"
+            detalle = f"«{s.glosa}»: sin seña para la palabra, se deletrea con el alfabeto manual"
         elif s.similitud >= 0.999:
-            detalle = f"«{s.texto or s.glosa}»: coincidencia exacta en el vocabulario ({s.glosa})"
+            detalle = f"«{s.glosa}»: coincidencia exacta en el vocabulario"
         else:
-            detalle = f"«{s.texto}» → seña más cercana: {s.glosa} · similitud {s.similitud:.2f} (Sentence-BERT)"
+            detalle = f"seña más cercana: {s.glosa} · similitud {s.similitud:.2f} (Sentence-BERT)"
         self.vista.traducir.marcar_reproduccion(i, len(self._segmentos), s.glosa, detalle)
         self.interpretacion.marcar(i, len(self._segmentos), s.glosa)
 
@@ -435,10 +455,12 @@ class Controlador:
             previas = np.load(archivo) if archivo.exists() else None
             datos = np.concatenate([previas, nuevas]) if previas is not None and len(previas) else nuevas
             np.save(archivo, datos.astype(np.float32))
-            try:
-                self.repo.sincronizar_muestras()  # con PostgreSQL: registra el archivo en muestra_dataset
-            except Exception as e:
-                print(f"Aviso: no se pudo registrar la muestra en PostgreSQL ({e}).")
+            inicio = len(previas) if previas is not None else 0
+            self.repo.registrar_muestras([{
+                "origen": "app", "usuario": self.usuario.usuario if self.usuario else "",
+                "tipo": c["tipo"], "glosa": c["glosa"], "participante": c["persona"],
+                "ruta_npy": archivo.relative_to(self.landmarks).as_posix(),
+                "fila_inicio": inicio, "fila_fin": len(datos)}])
             meta = MUESTRAS_POR_PERSONA[c["tipo"]]
             if len(datos) >= meta:
                 self.vista.mensaje(f"La persona {c['persona']} ya tiene {len(datos)}: pulse «+ Otra persona».")
@@ -481,7 +503,9 @@ class Controlador:
         tipo = self._captura["tipo"]
         entrenamiento.activar_candidato(self.modelos, tipo)
         nombre = entrenamiento.NOMBRE[tipo].upper()
-        self.repo.registrar(self.usuario.usuario if self.usuario else "?",
+        usuario = self.usuario.usuario if self.usuario else "?"
+        self.repo.registrar_version(entrenamiento.NOMBRE[tipo], usuario)
+        self.repo.registrar(usuario,
                             f"Activó el modelo {nombre} v{self._resultado.version} (nueva seña {self._captura['glosa']})")
         self.recargar_modelos()
         self.vista.mensaje(f"Modelo {nombre} v{self._resultado.version} activado. La versión anterior quedó guardada.")
@@ -503,33 +527,77 @@ class Controlador:
 
     # ================================================================ Administración (P08 a P10)
     def refrescar_admin(self) -> None:
+        if self.repo.pendientes:  # reintenta guardar en la base lo que quedó pendiente
+            if self.repo.sincronizar():
+                self.vista.mensaje("Se guardaron en la base de datos los cambios pendientes.")
         a = self.vista.admin
-        a.poner_entrenadores(self.repo.usuarios("docente"))
+        a.poner_entrenadores(self.repo.usuarios())  # entrenadores y administradores
         a.poner_senas(self.repo.senas())
         a.poner_versiones(self.repo.versiones(), self.repo.bitacora())
-        a.poner_videos(self.traductor.videoteca.entradas())
+
+    def _es_ultimo_admin(self, u) -> bool:
+        """True si «u» es el único administrador activo (no se le puede quitar el rol ni desactivar)."""
+        activos = [x for x in self.repo.usuarios() if x.rol == "administrador" and x.activo]
+        return u.rol == "administrador" and u.activo and len(activos) <= 1
+
+    def _es_yo(self, u) -> bool:
+        return self.usuario is not None and u.id == self.usuario.id
 
     def editar_entrenador(self, id_: int | None) -> None:
         actual = next((u for u in self.repo.usuarios() if u.id == id_), None)
-        d = DialogoEntrenador(self.vista, actual.__dict__ if actual else None)
+        bloqueado = actual is not None and (self._es_yo(actual) or self._es_ultimo_admin(actual))
+        d = DialogoEntrenador(self.vista, actual.__dict__ if actual else None, rol_bloqueado=bloqueado)
         if not d.exec_():
             return
         datos = d.datos()
+        rol = datos.pop("rol")
+        nombre_rol = "administrador" if rol == "administrador" else "entrenador"
         try:
             if actual:
+                if not bloqueado:
+                    datos["rol"] = rol
                 self.repo.actualizar_usuario(id_, **datos)
-                self.repo.registrar(self.usuario.usuario, f"Editó al entrenador {datos['nombres']}")
+                cambio = f" (ahora {nombre_rol})" if not bloqueado and rol != actual.rol else ""
+                self.repo.registrar(self.usuario.usuario, f"Editó al usuario {datos['nombres']}{cambio}")
             else:
                 usuario = datos["correo"] or datos["ci"]
-                self.repo.crear_usuario(datos.pop("nombres"), usuario, "docente", contrasena=datos["ci"], **datos)
-                self.repo.registrar(self.usuario.usuario, f"Registró al entrenador {usuario}")
-                self.vista.mensaje(f"Entrenador creado. Usuario: {usuario} · contraseña inicial: su CI.")
+                self.repo.crear_usuario(datos.pop("nombres"), usuario, rol, contrasena=datos["ci"], **datos)
+                self.repo.registrar(self.usuario.usuario, f"Registró al {nombre_rol} {usuario}")
+                self.vista.mensaje(f"{nombre_rol.capitalize()} creado. Usuario: {usuario} · contraseña inicial: su CI.")
         except ValueError as e:
             self.vista.mensaje(str(e))
         self.refrescar_admin()
 
+    def cambiar_mi_contrasena(self) -> None:
+        if self.usuario is None:
+            return
+        d = DialogoContrasena(self.vista, lambda c: self.repo.contrasena_correcta(self.usuario.id, c))
+        if not d.exec_():
+            return
+        self.repo.cambiar_contrasena(self.usuario.id, d.contrasena())
+        self.usuario = next(u for u in self.repo.usuarios() if u.id == self.usuario.id)
+        self.repo.registrar(self.usuario.usuario, "Cambió su contraseña")
+        self.vista.mensaje("Contraseña actualizada.")
+
+    def restablecer_contrasena(self, id_: int) -> None:
+        u = next(u for u in self.repo.usuarios() if u.id == id_)
+        if self._es_yo(u):
+            return self.cambiar_mi_contrasena()
+        d = DialogoContrasena(self.vista, para=u.nombres)
+        if not d.exec_():
+            return
+        self.repo.cambiar_contrasena(id_, d.contrasena())
+        self.repo.registrar(self.usuario.usuario, f"Restableció la contraseña de {u.nombres}")
+        self.vista.mensaje(f"Se restableció la contraseña de {u.nombres}.")
+
     def alternar_entrenador(self, id_: int) -> None:
         u = next(u for u in self.repo.usuarios() if u.id == id_)
+        if u.activo and self._es_yo(u):
+            self.vista.mensaje("No puedes desactivar tu propia cuenta.")
+            return
+        if self._es_ultimo_admin(u):
+            self.vista.mensaje("Es el único administrador activo: crea o activa otro administrador antes de desactivarlo.")
+            return
         if u.activo:
             d = DialogoConfirmar(f"¿Desactivar a {u.nombres}?",
                                  "No se borra del sistema. Ya no podrá entrenar señas hasta que lo reactives.",
@@ -581,84 +649,6 @@ class Controlador:
         self.recargar_modelos()
         self.vista.mensaje(f"Se restauró la versión anterior del modelo {nombre.upper()}.")
         self.refrescar_admin()
-
-    # ================================================================ Videos de señas (RF-14)
-    def _videos_cambiaron(self) -> None:
-        if hasattr(self.repo, "sincronizar_videos"):
-            try:
-                self.repo.sincronizar_videos(self.traductor.videoteca.entradas())
-            except Exception as e:
-                print(f"Aviso: no se pudieron registrar los videos en PostgreSQL ({e}).")
-        self.traductor.recargar()
-        self.vista.traducir.poner_vocabulario(self.traductor.vocabulario(), self.traductor.letras_disponibles())
-        self.refrescar_admin()
-
-    def agregar_video(self) -> None:
-        d = DialogoVideoSena(self.vista)
-        d.grabar.connect(lambda: self._grabar_para(d))
-        if not d.exec_():
-            return
-        glosa = d.glosa.text()
-        try:
-            e = self.traductor.videoteca.agregar(glosa, Path(d.ruta), d.sinonimos.text(),
-                                                 mover=self._es_temporal(d.ruta))
-        except (OSError, ValueError) as ex:
-            self.vista.mensaje(f"No se pudo guardar el video: {ex}")
-            return
-        self.repo.registrar(self.usuario.usuario if self.usuario else "?", f"Agregó el video de la seña {e.glosa}")
-        self.vista.mensaje(f"Video de «{e.glosa}» guardado. Ya se usa al traducir texto a seña.")
-        self._videos_cambiaron()
-
-    @staticmethod
-    def _es_temporal(ruta: str) -> bool:
-        import tempfile
-
-        r = Path(ruta).resolve()
-        return any(str(r).startswith(str(Path(t).resolve())) for t in (tempfile.gettempdir(), "C:/SIBI_tmp"))
-
-    def _grabar_para(self, dialogo_video) -> None:
-        self.detener_camara()  # la cámara no se puede abrir dos veces
-        g = DialogoGrabarVideo(dialogo_video, dialogo_video.glosa.text().strip().upper())
-        h = HiloGrabacion(self.config.camara_indice)
-        h.fotograma.connect(g.video.mostrar)
-        h.cuenta.connect(g.cuenta)
-        h.progreso.connect(g.progreso)
-        h.listo.connect(g.grabado)
-        h.error.connect(g.fallo)
-        g.pedir_grabacion.connect(h.grabar)
-        h.start()
-        aceptado = g.exec_()
-        h.detener()
-        if aceptado and g.ruta:
-            dialogo_video.poner_ruta(g.ruta)
-
-    def ver_video(self, glosa: str) -> None:
-        e = self.traductor.videoteca.buscar(glosa)
-        if not e:
-            return
-        from sibi.modelo.traductor_texto import Segmento
-
-        self.ir("traducir")
-        self.vista.traducir.pestanas.elegir(1)  # «De texto o voz a seña»
-        self.reproducir([Segmento(e.glosa, str(e.ruta), None, 1.0, e.glosa.lower())])
-
-    def editar_video(self, glosa: str) -> None:
-        e = self.traductor.videoteca.buscar(glosa)
-        if not e:
-            return
-        d = DialogoVideoSena(self.vista, e.glosa, ", ".join(s.lower() for s in e.sinonimos), str(e.ruta), editar=True)
-        if d.exec_():
-            self.traductor.videoteca.actualizar_sinonimos(e.glosa, d.sinonimos.text())
-            self.vista.mensaje(f"Sinónimos de «{e.glosa}» actualizados.")
-            self._videos_cambiaron()
-
-    def eliminar_video(self, glosa: str) -> None:
-        d = DialogoConfirmar(f"¿Eliminar el video de «{glosa}»?",
-                             "La palabra se deletreará hasta que se agregue otro video.", "Eliminar", self.vista)
-        if d.exec_():
-            self.traductor.videoteca.eliminar(glosa)
-            self.repo.registrar(self.usuario.usuario if self.usuario else "?", f"Eliminó el video de la seña {glosa}")
-            self._videos_cambiaron()
 
     # ================================================================ utilidades
     def _en_segundo_plano(self, funcion, al_terminar, *args, error=None) -> None:

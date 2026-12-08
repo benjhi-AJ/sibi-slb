@@ -61,6 +61,10 @@ class PantallaTraducir(QWidget):
     escuchar_texto = pyqtSignal(str)
     traducir_texto = pyqtSignal(str)
     grabar_voz = pyqtSignal()
+    tipo_senas = pyqtSignal(str)  # "estatico", "dinamico" o "auto"
+    frase_cambiada = pyqtSignal(str)  # la frase de seña a texto (para la Pantalla 2)
+
+    MODOS = ["estatico", "dinamico", "auto"]
 
     def __init__(self) -> None:
         super().__init__()
@@ -87,6 +91,12 @@ class PantallaTraducir(QWidget):
         self.camara = PanelCamara("Ponte frente a la cámara y haz tu seña", "ACTIVAR CÁMARA")
         self.camara.boton.clicked.connect(self.alternar_camara.emit)
         derecha = Tarjeta()
+        derecha.capa.addWidget(texto("QUÉ SEÑAS VAS A HACER", "etiqueta"))
+        self.selector_tipo = Segmentado([("Estáticas", "mano"), ("Con movimiento", "capas"), ("Ambas", "usuarios")])
+        self.selector_tipo.cambiado.connect(lambda i: self.tipo_senas.emit(self.MODOS[i]))
+        derecha.capa.addWidget(self.selector_tipo)
+        self.ayuda_tipo = texto("", "terciario")
+        derecha.capa.addWidget(self.ayuda_tipo)
         derecha.capa.addWidget(texto("TEXTO TRADUCIDO", "etiqueta"))
         caja = QFrame()
         caja.setObjectName("cajaResultado")
@@ -197,6 +207,15 @@ class PantallaTraducir(QWidget):
         if not activa:
             self.camara.video.limpiar()
 
+    def poner_tipo_senas(self, modo: str) -> None:
+        """Marca la opción elegida (sin avisar al controlador) y explica qué se reconoce."""
+        self.selector_tipo.elegir(self.MODOS.index(modo) if modo in self.MODOS else 0, emitir=False)
+        self.ayuda_tipo.setText({
+            "estatico": "Solo el alfabeto y los números con la mano quieta (A, B, C… 1, 2…).",
+            "dinamico": "Solo señas con movimiento: J, Z, CH, LL, Ñ, 10 (modelo provisional).",
+            "auto": "Las dos: si la mano se mueve usa el modelo de movimiento; puede interrumpir el deletreo.",
+        }.get(modo, ""))
+
     def mostrar_prediccion(self, sena: str, confianza: float, modelo: str) -> None:
         self.sena_actual.setText(sena or "—")
         self.modelo_actual.setText({"MLP": "Estática · MLP", "GRU": "Con movimiento · GRU"}.get(modelo, ""))
@@ -204,29 +223,31 @@ class PantallaTraducir(QWidget):
 
     def agregar_sena(self, sena: str) -> None:
         self._palabras.append(sena)
+        self._pintar_frase()
+
+    def quitar_ultima_sena(self) -> None:
+        if self._palabras:
+            self._palabras.pop()
+            self._pintar_frase()
+
+    def _pintar_frase(self) -> None:
         self.frase.setText("  ".join(self._palabras[-12:]))
+        self.frase_cambiada.emit(self.texto_frase())
 
     def texto_frase(self) -> str:
         return " ".join(self._palabras)
 
     def borrar_frase(self) -> None:
         self._palabras.clear()
-        self.frase.setText("")
+        self._pintar_frase()
         self.mostrar_prediccion("", 0, "")
 
-    def poner_vocabulario(self, palabras: list[str], letras: list[str] | None = None) -> None:
-        letras = letras or []
-        partes = []
-        if palabras:
-            muestra = ", ".join(palabras[:8]) + ("…" if len(palabras) > 8 else "")
-            partes.append(f"Vocabulario: {len(palabras)} señas con video ({muestra}).")
-        else:
-            partes.append("Aún no hay videos de palabras: agréguelos en Administración → Videos de señas.")
-        if letras:
-            partes.append(f"Deletreo: {len(letras)} letras y números con video; las palabras sin seña se deletrean.")
-        else:
-            partes.append("Para deletrear, cree los videos de las letras con crear_videos_letras.bat.")
-        self.vocabulario.setText(" ".join(partes))
+    def poner_vocabulario(self, palabras: list[str]) -> None:
+        muestra = ", ".join(palabras[:8]) + ("…" if len(palabras) > 8 else "")
+        self.vocabulario.setText(
+            f"Vocabulario actual: {len(palabras)} señas con video ({muestra}). Las palabras que no están se buscan "
+            "por significado o se deletrean." if palabras else
+            "Aún no hay videos de señas. Copie los videos en datos\\videos_lsb con el nombre de la glosa (HOLA.mp4).")
 
     def poner_cola(self, glosas: list[str]) -> None:
         vaciar(self.chips)
