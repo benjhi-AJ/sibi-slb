@@ -2,7 +2,7 @@
 *.jpg
 *.jpeg
 *.png
-!sibi/vista/icono.png
+!sibi/vista/recursos/icono.png
 *.bmp
 *.webp
 *.heic

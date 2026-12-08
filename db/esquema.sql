@@ -1,4 +1,4 @@
--- SIBI-SLB · Modelo relacional (PostgreSQL 15+). Figura 3.26 del proyecto de grado.
+-- SIBI-LSB · Modelo relacional (PostgreSQL 15+). Figura 3.26 del proyecto de grado.
 -- La tabla embedding_sena se crea aparte (esquema_embedding_pgvector.sql o
 -- esquema_embedding_simple.sql) según esté instalada o no la extensión pgvector.
 --

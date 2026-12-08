@@ -1,4 +1,4 @@
-"""Prepara PostgreSQL para SIBI-SLB (se ejecuta UNA vez, con configurar_bd.bat).
+"""Prepara PostgreSQL para SIBI-LSB (se ejecuta UNA vez, con configurar_bd.bat).
 
 1. Pide la contraseña del superusuario «postgres» (la que se puso al instalar
    PostgreSQL). Se escribe sin que se vea y no se guarda en ningún lado.
@@ -8,7 +8,7 @@
 3. Crea las tablas (db/esquema.sql). Si la extensión pgvector está instalada, los
    embeddings usan vector(768); si no, real[] (db/esquema_embedding_simple.sql).
 4. Guarda la conexión de «sibi_app» en la configuración local del equipo
-   (%APPDATA%\\SIBI-SLB\\config.json), que no se sube a GitHub.
+   (%APPDATA%\\SIBI-LSB\\config.json), que no se sube a GitHub.
 5. Carga los datos actuales (scripts/cargar_datos_bd.py).
 
     .venv\\Scripts\\python scripts\\configurar_bd.py
@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     import psycopg
     from psycopg import sql
 
-    print("=== SIBI-SLB: configuración de PostgreSQL ===\n")
+    print("=== SIBI-LSB: configuración de PostgreSQL ===\n")
     if a.puerto is None:
         import socket
 

@@ -191,7 +191,7 @@ class PantallaAdmin(QWidget):
         self.tabla_senas.setColumnWidth(6, 330)
         c.addWidget(self.tabla_senas, stretch=1)
         for nota in ("Desactivar: la seña deja de reconocerse y de aparecer en el vocabulario al instante, sin borrar datos.",
-                     "Eliminar: además se quita del modelo al reentrenar; sus muestras se archivan 30 días antes de borrarse.",
+                     "Eliminar: además se quita del modelo al reentrenar; sus muestras se guardan en datos\\archivo y se pueden restaurar a mano.",
                      "Modificar: corrige sus datos o, si la seña cambió de forma, vuelve a capturarla como una versión nueva."):
             c.addWidget(texto(nota, "terciario"))
         return w

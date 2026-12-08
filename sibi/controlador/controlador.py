@@ -522,7 +522,7 @@ class Controlador:
         entrenamiento.descartar_candidato(self.modelos, c["tipo"])
         self.repo.archivar_sena(c["glosa"], c["tipo"], self.usuario.usuario if self.usuario else "?",
                                 "descartada tras no cumplir los umbrales")
-        self.vista.mensaje(f"La seña «{c['glosa']}» se descartó; sus muestras se archivaron 30 días.")
+        self.vista.mensaje(f"La seña «{c['glosa']}» se descartó; sus muestras quedaron en datos\\archivo.")
         self.ir("entrenar")
 
     # ================================================================ Administración (P08 a P10)

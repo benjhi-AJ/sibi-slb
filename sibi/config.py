@@ -15,7 +15,24 @@ RAIZ_REPO = Path(__file__).resolve().parents[1]
 
 def carpeta_config() -> Path:
     base = os.environ.get("APPDATA")
-    return Path(base) / "SIBI-SLB" if base else Path.home() / ".config" / "sibi-slb"
+    carpeta = Path(base) / "SIBI-LSB" if base else Path.home() / ".config" / "sibi-lsb"
+    _migrar_carpeta_antigua(carpeta)
+    return carpeta
+
+
+def _migrar_carpeta_antigua(nueva: Path) -> None:
+    """La app se llamó «SIBI-SLB» por error: si existe la carpeta vieja y aún no la nueva,
+    se copia (config.json con la cámara, la pantalla y la conexión a PostgreSQL, y sibi.log)."""
+    if nueva.exists():
+        return
+    vieja = nueva.with_name("SIBI-SLB" if nueva.name == "SIBI-LSB" else "sibi-slb")
+    if vieja.is_dir():
+        import shutil
+
+        try:
+            shutil.copytree(vieja, nueva)
+        except OSError:
+            pass
 
 
 @dataclass

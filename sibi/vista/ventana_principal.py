@@ -31,7 +31,7 @@ class VentanaPrincipal(QMainWindow):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("SIBI-SLB · Intérprete de Lengua de Señas Boliviana")
+        self.setWindowTitle("SIBI-LSB · Intérprete de Lengua de Señas Boliviana")
         self.setWindowIcon(tema.QIcon(str(tema.RECURSOS / "icono.png")))
         self.setMinimumSize(1100, 720)
         self.resize(1280, 800)

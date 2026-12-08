@@ -234,7 +234,7 @@ class Repositorio:
         self.registrar(usuario, f"Cambió «{glosa}» a {estado}" + (f" · motivo: {motivo}" if motivo else ""))
 
     def archivar_sena(self, glosa: str, carpeta: str, usuario: str, motivo: str) -> None:
-        """Elimina la seña del entrenamiento moviendo sus muestras a datos/archivo (30 días)."""
+        """Elimina la seña del entrenamiento moviendo sus muestras a datos/archivo (se pueden restaurar a mano)."""
         origen = self.landmarks / carpeta / glosa
         destino = self.datos / "archivo" / datetime.now().strftime("%Y%m%d-%H%M%S") / carpeta / glosa
         if origen.exists():

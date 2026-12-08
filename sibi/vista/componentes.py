@@ -72,7 +72,7 @@ class CirculoIcono(QLabel):
 
 
 class BarraSuperior(QFrame):
-    """Barra superior de 72 px: logo, «SIBI-SLB», migas de pan y acciones a la derecha."""
+    """Barra superior de 72 px: logo, «SIBI-LSB», migas de pan y acciones a la derecha."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -83,7 +83,7 @@ class BarraSuperior(QFrame):
         self.migas = texto("Inicio", "migas", ajustar=False)
         marca = QVBoxLayout()
         marca.setSpacing(0)
-        marca.addWidget(texto("SIBI-SLB", "marca", ajustar=False))
+        marca.addWidget(texto("SIBI-LSB", "marca", ajustar=False))
         marca.addWidget(self.migas)
         self.derecha = QHBoxLayout()
         self.derecha.setSpacing(12)

@@ -1,10 +1,10 @@
-"""Instala SIBI-SLB como aplicación: accesos directos en el Escritorio y en el menú Inicio.
+"""Instala SIBI-LSB como aplicación: accesos directos en el Escritorio y en el menú Inicio.
 
     .venv\\Scripts\\python scripts\\crear_accesos_directos.py
 
 Los accesos directos abren la app con ``pythonw`` (sin la ventana negra de la
 consola) desde la carpeta del programa. Si algo falla al abrir, el detalle queda
-en ``%APPDATA%\\SIBI-SLB\\sibi.log``. Se puede volver a ejecutar sin problema
+en ``%APPDATA%\\SIBI-LSB\\sibi.log``. Se puede volver a ejecutar sin problema
 (por ejemplo, si se mueve la carpeta del programa).
 """
 from __future__ import annotations
@@ -16,16 +16,17 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
 RECURSOS = RAIZ / "sibi" / "vista" / "recursos"
-NOMBRE = "SIBI-SLB"
+NOMBRE = "SIBI-LSB"
 
 
 def crear_icono() -> Path:
     """icono.ico (varios tamaños) a partir de icono.png."""
     ico = RECURSOS / "icono.ico"
-    if not ico.exists():
+    png = RECURSOS / "icono.png"
+    if not ico.exists() or ico.stat().st_mtime < png.stat().st_mtime:
         from PIL import Image
 
-        Image.open(RECURSOS / "icono.png").convert("RGBA").save(
+        Image.open(png).convert("RGBA").save(
             ico, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     return ico
 
@@ -45,7 +46,7 @@ def crear_acceso(lnk: Path, destino: Path, argumentos: str, carpeta: Path, icono
     ps = (f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut({c(lnk)}); "
           f"$s.TargetPath = {c(destino)}; $s.Arguments = {c(argumentos)}; "
           f"$s.WorkingDirectory = {c(carpeta)}; $s.IconLocation = {c(str(icono) + ',0')}; "
-          f"$s.Description = 'SIBI-SLB: intérprete bidireccional de Lengua de Señas Boliviana'; $s.Save()")
+          f"$s.Description = 'SIBI-LSB: Sistema de Interpretación Bidireccional Inteligente - Lengua de Señas Boliviana'; $s.Save()")
     subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True)
 
 
@@ -56,6 +57,9 @@ def main() -> int:
         return 1
     icono = crear_icono()
     for carpeta in carpetas_destino():
+        viejo = carpeta / "SIBI-SLB.lnk"  # nombre anterior, escrito por error
+        if viejo.exists():
+            viejo.unlink()
         lnk = carpeta / f"{NOMBRE}.lnk"
         crear_acceso(lnk, pythonw, "-m sibi", RAIZ, icono)
         print(f"Acceso directo creado: {lnk}")

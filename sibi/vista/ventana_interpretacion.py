@@ -17,7 +17,7 @@ ESPERA_SALVAPANTALLAS_MS = 5000  # sin traducir nada durante 5 s → salvapantal
 
 
 class Salvapantallas(QWidget):
-    """Fondo oscuro con el logo SIBI-SLB que se desliza despacio y rebota en los bordes."""
+    """Fondo oscuro con el logo SIBI-LSB que se desliza despacio y rebota en los bordes."""
 
     PASO_MS = 40
     VELOCIDAD = 45.0  # píxeles por segundo: lento, para no distraer ni cansar la vista
@@ -71,7 +71,7 @@ class Salvapantallas(QWidget):
             arriba = y + lado + 10
         p.setPen(QColor(tema.NARANJA))
         p.setFont(QFont(tema.TITULOS, 46, QFont.Bold))
-        p.drawText(QRectF(x, arriba, ancho, 70), Qt.AlignCenter, "SIBI-SLB")
+        p.drawText(QRectF(x, arriba, ancho, 70), Qt.AlignCenter, "SIBI-LSB")
         p.setPen(QColor("#D1D5DB"))
         p.setFont(QFont(tema.TITULOS, 20))
         p.drawText(QRectF(x, arriba + 70, ancho, 40), Qt.AlignCenter, "Esperando un mensaje…")
@@ -81,11 +81,11 @@ class Salvapantallas(QWidget):
 class VentanaInterpretacion(QWidget):
     def __init__(self) -> None:
         super().__init__(None, Qt.Window | Qt.FramelessWindowHint)
-        self.setWindowTitle("SIBI-SLB · Pantalla del usuario sordo")
+        self.setWindowTitle("SIBI-LSB · Pantalla del usuario sordo")
         self.setObjectName("sordo")
         self.setStyleSheet(f"#sordo {{ background:{FONDO}; }} QLabel {{ color: {tema.BLANCO}; }}")
         self.setCursor(Qt.BlankCursor)
-        marca = texto("SIBI-SLB", ajustar=False)
+        marca = texto("SIBI-LSB", ajustar=False)
         marca.setStyleSheet(f"font-family:{tema.TITULOS}; font-size: 22px; font-weight: 700; color: {tema.NARANJA};")
         self.estado = texto("Esperando un mensaje del oyente…", ajustar=False)
         self.estado.setStyleSheet("font-size: 18px; color: #D1D5DB;")

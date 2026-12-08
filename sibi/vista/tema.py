@@ -1,4 +1,4 @@
-"""Tema visual de SIBI-SLB, tomado de la página «01 · Fundamentos» del Figma.
+"""Tema visual de SIBI-LSB, tomado de la página «01 · Fundamentos» del Figma.
 
 Colores, tipografía (Fredoka para títulos y botones, Nunito para textos),
 iconos de trazo y la hoja de estilos Qt (QSS) de todos los componentes.

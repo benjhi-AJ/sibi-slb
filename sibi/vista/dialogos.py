@@ -255,7 +255,7 @@ class DialogoEliminarSena(VentanaFlotante):
         for linea in (
             "Deja de reconocerse y sale del vocabulario de inmediato.",
             f"Se quita su clase del modelo {modelo} al reentrenar y se verifica que las demás señas no bajen más de 3 pp.",
-            f"Sus {muestras} muestras se archivan 30 días; en ese plazo se puede restaurar. Después se borran definitivamente.",
+            f"Sus {muestras} muestras se guardan en datos\\archivo y se pueden restaurar a mano.",
         ):
             self.capa.addWidget(texto("• " + linea, "secundario"))
         self.motivo = QLineEdit(placeholderText="Ej.: la seña se registró con la forma incorrecta")

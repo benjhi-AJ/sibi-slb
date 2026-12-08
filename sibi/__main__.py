@@ -1,4 +1,4 @@
-"""Punto de entrada: ``python -m sibi`` (o el acceso directo «SIBI-SLB», que usa pythonw sin consola)."""
+"""Punto de entrada: ``python -m sibi`` (o el acceso directo «SIBI-LSB», que usa pythonw sin consola)."""
 from __future__ import annotations
 
 import sys
@@ -7,7 +7,7 @@ import traceback
 
 def _registro_sin_consola() -> None:
     """Con pythonw (acceso directo) no hay consola: los mensajes y errores van a un archivo
-    %APPDATA%\\SIBI-SLB\\sibi.log, para poder revisarlos si algo falla."""
+    %APPDATA%\\SIBI-LSB\\sibi.log, para poder revisarlos si algo falla."""
     if sys.stdout is not None and sys.stderr is not None:
         return
     from sibi.config import carpeta_config
@@ -32,7 +32,7 @@ def main() -> int:
 
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     app = QApplication(sys.argv)
-    app.setApplicationName("SIBI-SLB")
+    app.setApplicationName("SIBI-LSB")
 
     try:
         from sibi.vista import tema
@@ -48,7 +48,7 @@ def main() -> int:
     except Exception:
         detalle = traceback.format_exc()
         print(detalle, file=sys.stderr)
-        QMessageBox.critical(None, "SIBI-SLB", "La aplicación no pudo iniciar.\n\n" + detalle[-1500:])
+        QMessageBox.critical(None, "SIBI-LSB", "La aplicación no pudo iniciar.\n\n" + detalle[-1500:])
         return 1
     return app.exec_()
 

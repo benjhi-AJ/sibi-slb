@@ -4,7 +4,7 @@ Todo se hace con doble clic. En la computadora del proyecto la app **ya está in
 
 ## Usar la aplicación
 
-**Abrir:** doble clic en el icono **SIBI-SLB** del Escritorio, o búsquelo en el menú Inicio. No aparece ninguna ventana negra. Antes de abrir, conecte la cámara USB y, si hay segundo monitor, pulse **Windows + P → Extender**.
+**Abrir:** doble clic en el icono **SIBI-LSB** del Escritorio, o búsquelo en el menú Inicio. No aparece ninguna ventana negra. Antes de abrir, conecte la cámara USB y, si hay segundo monitor, pulse **Windows + P → Extender**.
 
 **Primer ingreso:** usuario `admin`, contraseña `admin123`. Cámbiela en Administración → **Cambiar mi contraseña**.
 
@@ -22,7 +22,7 @@ Todo se hace con doble clic. En la computadora del proyecto la app **ya está in
 
 1. **Python 3.11 de 64 bits**: descárguelo de <https://www.python.org/downloads/release/python-3119/> (Windows installer 64-bit). **Antes de «Install Now» marque «Add python.exe to PATH».**
 2. **Carpeta del programa**: copie la carpeta `C:\SIBI` a la otra computadora, en una ruta corta (por ejemplo `C:\SIBI`). No hace falta copiar la carpeta `.venv`, que se crea de nuevo. Las carpetas `datos` y `modelos` llevan los datos y los modelos entrenados. Son privadas: **no las suba a internet**.
-3. **Paquetes**: doble clic en **`instalar.bat`**. Descarga TensorFlow, MediaPipe y PyQt5 (unos 1,5 GB, 10 a 20 minutos) y al final crea el icono **SIBI-SLB** en el Escritorio y en el menú Inicio. Si Windows dice «Windows protegió su PC», pulse **Más información → Ejecutar de todas formas**.
+3. **Paquetes**: doble clic en **`instalar.bat`**. Descarga TensorFlow, MediaPipe y PyQt5 (unos 1,5 GB, 10 a 20 minutos) y al final crea el icono **SIBI-LSB** en el Escritorio y en el menú Inicio. Si Windows dice «Windows protegió su PC», pulse **Más información → Ejecutar de todas formas**.
 4. **Base de datos**: instale PostgreSQL (18 o desde 15) y luego doble clic en **`configurar_bd.bat`**. Pide la contraseña de `postgres` una vez, crea la base `sibi_lsb` y sube los datos. Detalles en `db\LEEME_BD.md`. Sin base de datos la app también funciona, con la copia local.
 
 ## Volver a procesar el dataset (solo si cambian las fotos)
@@ -44,7 +44,7 @@ Todo se hace con doble clic. En la computadora del proyecto la app **ya está in
 
 | Mensaje o problema | Qué hacer |
 | --- | --- |
-| El icono SIBI-SLB no abre nada | Abra `abrir_app.bat` para ver el error en la ventana negra, o revise `%APPDATA%\SIBI-SLB\sibi.log`. |
+| El icono SIBI-LSB no abre nada | Abra `abrir_app.bat` para ver el error en la ventana negra, o revise `%APPDATA%\SIBI-LSB\sibi.log`. |
 | `No se encontró Python` o `"py" no se reconoce` | Reinstale Python 3.11 marcando **Add python.exe to PATH**. Cierre y vuelva a abrir el `.bat`. |
 | `No matching distribution found for mediapipe` o `tensorflow` | Python muy nuevo o de 32 bits. Instale Python 3.11 de **64 bits**, borre la carpeta `.venv` y vuelva a abrir `instalar.bat`. |
 | La instalación se corta (`Read timed out`) | Es la conexión a internet. Vuelva a abrir `instalar.bat`: retoma lo que falta. |

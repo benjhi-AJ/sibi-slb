@@ -1,6 +1,6 @@
-# SIBI-SLB
+# SIBI-LSB
 
-**Sistema Inteligente Bidireccional de Interpretación de la Lengua de Señas Boliviana.**
+**Sistema de Interpretación Bidireccional Inteligente - Lengua de Señas Boliviana.**
 Proyecto de Grado, Ingeniería de Sistemas.
 
 Aplicación de escritorio para Windows que traduce en las dos direcciones:
@@ -42,7 +42,7 @@ scripts/
   generar_videos_letras.py    material de texto → seña: la mejor foto (recortada a la mano) o el mejor tramo de video por seña
   configurar_bd.py       crea la base sibi_lsb, el usuario sibi_app y las tablas (lo usa configurar_bd.bat)
   cargar_datos_bd.py     sube a PostgreSQL usuarios, señas, muestras, material y versiones de modelo
-  crear_accesos_directos.py  accesos directos «SIBI-SLB» en el Escritorio y el menú Inicio
+  crear_accesos_directos.py  accesos directos «SIBI-LSB» en el Escritorio y el menú Inicio
 db/esquema.sql           modelo relacional de la tesis (sibi_lsb.dbml)
 *.bat                    instalar, abrir_app, configurar_bd, inventario y extraer (doble clic)
 tests/                   pruebas automáticas (pytest)
@@ -161,13 +161,13 @@ python scripts\activar_gru_provisional.py                         # la activa y 
 
 ## 4. Ejecutar la aplicación
 
-Doble clic en el icono **SIBI-SLB** del Escritorio o del menú Inicio (abre la app sin consola). Los accesos directos los crea `instalar.bat`, o a mano:
+Doble clic en el icono **SIBI-LSB** del Escritorio o del menú Inicio (abre la app sin consola). Los accesos directos los crea `instalar.bat`, o a mano:
 
 ```powershell
 .venv\Scripts\python scripts\crear_accesos_directos.py
 ```
 
-También se puede abrir con `abrir_app.bat` o `python -m sibi` (con consola, útil para ver errores). Sin consola, los mensajes quedan en `%APPDATA%\SIBI-SLB\sibi.log`.
+También se puede abrir con `abrir_app.bat` o `python -m sibi` (con consola, útil para ver errores). Sin consola, los mensajes quedan en `%APPDATA%\SIBI-LSB\sibi.log`.
 
 La interfaz sigue el Figma del proyecto (colores, tipografía Fredoka y Nunito, iconos y logo):
 
@@ -190,7 +190,7 @@ La interfaz sigue el Figma del proyecto (colores, tipografía Fredoka y Nunito, 
 **Primer ingreso:** usuario `admin`, contraseña `admin123` (la app pide cambiarla). Cree a entrenadores y administradores en Administración → Usuarios; la contraseña inicial de cada uno es su CI. Usuarios, estados de señas, versiones y bitácora se guardan en **PostgreSQL**; `datos\sistema.json` es una copia local, y los cambios hechos sin conexión se guardan en la base cuando vuelve.
 
 - **Segunda pantalla:** conecte el monitor del usuario sordo (HDMI o DisplayPort), pulse **Windows + P** y elija **Extender**. La pantalla del usuario sordo se abre sola a pantalla completa en ese monitor. Si solo hay un monitor (o Windows está en Duplicar), aparece un aviso y las señas se muestran en la ventana principal. Si el monitor se conecta o desconecta mientras se usa, el sistema se adapta sin reiniciar.
-- La cámara y la pantalla elegidas se guardan en `%APPDATA%\SIBI-SLB\config.json`.
+- La cámara y la pantalla elegidas se guardan en `%APPDATA%\SIBI-LSB\config.json`.
 - Las muestras capturadas desde la app se guardan en `datos\landmarks` con códigos C01, C02… y entran al entrenamiento junto con las del dataset.
 
 **Material de señas (texto → LSB):** está en `datos\videos_lsb\`, una imagen o video por glosa (`A.webp`, `J.mp4`…). Lo genera `scripts\generar_videos_letras.py` a partir del dataset: para cada seña estática elige la foto con mayor confianza del MLP y la recorta a la mano (WebP 480×480); para las señas con movimiento, el tramo de 2,5 s con más movimiento, recortado a la mano (MP4). Se registra en la tabla `video_sena`. Para agregar una seña con video propio, copie `GLOSA.mp4` en esa carpeta. Si una palabra no tiene material, se deletrea con las letras.
@@ -200,7 +200,7 @@ La interfaz sigue el Figma del proyecto (colores, tipografía Fredoka y Nunito, 
 En esta computadora la base es **PostgreSQL 18** (servicio `postgresql-x64-18`) en el **puerto 5433**, base `sibi_lsb`, usuario de la app `sibi_app` (con permisos solo sobre esa base). No usa pgvector: los embeddings se guardan como `real[768]`.
 
 1. Instale PostgreSQL (15 o superior) con su instalador de Windows y anote la contraseña de `postgres`.
-2. Doble clic en **`configurar_bd.bat`**: detecta el puerto (5432, 5433 o 5434), pide la contraseña de `postgres` (no se guarda), crea la base, el usuario `sibi_app` con una clave aleatoria, las tablas, y sube los datos actuales. La conexión queda en `%APPDATA%\SIBI-SLB\config.json`. Con `--recrear` borra la base y la vuelve a crear.
+2. Doble clic en **`configurar_bd.bat`**: detecta el puerto (5432, 5433 o 5434), pide la contraseña de `postgres` (no se guarda), crea la base, el usuario `sibi_app` con una clave aleatoria, las tablas, y sube los datos actuales. La conexión queda en `%APPDATA%\SIBI-LSB\config.json`. Con `--recrear` borra la base y la vuelve a crear.
 3. Copia de seguridad (Símbolo del sistema, en `C:\SIBI`):
 
    ```

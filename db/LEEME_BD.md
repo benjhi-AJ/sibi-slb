@@ -1,4 +1,4 @@
-# Base de datos PostgreSQL de SIBI-SLB
+# Base de datos PostgreSQL de SIBI-LSB
 
 ## Configurar (una sola vez)
 
@@ -7,7 +7,7 @@
 3. El asistente crea:
    - el usuario propio de la app **`sibi_app`**, con una contraseña aleatoria (la app no usa al superusuario);
    - la base **`sibi_lsb`** y sus tablas (`db/esquema.sql`);
-   - la conexión en `%APPDATA%\SIBI-SLB\config.json` (solo en este equipo; no se sube a GitHub).
+   - la conexión en `%APPDATA%\SIBI-LSB\config.json` (solo en este equipo; no se sube a GitHub).
 
 Si la base ya existía con un esquema anterior, ejecute `configurar_bd.bat --recrear` (borra la base `sibi_lsb` y la crea de nuevo).
 
